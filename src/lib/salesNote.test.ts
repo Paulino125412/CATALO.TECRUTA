@@ -1,0 +1,397 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { Product } from './catalog';
+import {
+  computeItemTotals,
+  computeNoteTotals,
+  createSaleNoteItemFromProduct,
+  formatCorrelative,
+  searchCatalogProducts,
+} from './salesNote';
+
+const SAMPLE_PRODUCTS: Product[] = [
+  {
+    id: 'p1',
+    name: 'Soporte para celular UGREEN plegable',
+    slug: 'soporte-celular-ugreen',
+    sku: 'LP805-35152',
+    brand: 'UGREEN',
+    category: 'accesorios',
+    price: 22,
+    stock: 10,
+    image: '',
+  },
+  {
+    id: 'p2',
+    name: 'Localizador UGREEN Finder Pro 4Tracker',
+    slug: 'localizador-ugreen',
+    sku: 'CM916-75646P',
+    brand: 'UGREEN',
+    category: 'gps',
+    price: 120,
+    stock: 4,
+    image: '',
+  },
+  {
+    id: 'p3',
+    name: 'Cable USB-C a Lightning Anker PowerLine 1m',
+    slug: 'cable-anker',
+    sku: 'A81F6',
+    brand: 'Anker',
+    category: 'cables',
+    price: 41,
+    stock: 0,
+    image: '',
+  },
+  {
+    id: 'p4',
+    name: 'Cargador Inalámbrico UGREEN 2 en 1 Qi2',
+    slug: 'cargador-qi2',
+    sku: 'W709-45775',
+    brand: 'UGREEN',
+    category: 'cargadores',
+    price: 116,
+    stock: 3,
+    image: '',
+  },
+];
+
+test('formatCorrelative pads to 8 digits with normalized series', () => {
+  assert.equal(formatCorrelative('NV01', 1), 'NV01-00000001');
+  assert.equal(formatCorrelative('nv02', 265), 'NV02-00000265');
+  assert.equal(formatCorrelative('', 0), 'NV01-00000001');
+});
+
+test('searchCatalogProducts prioritizes exact and partial SKU matches (ignoring dashes)', () => {
+  const byExactSku = searchCatalogProducts(SAMPLE_PRODUCTS, 'LP805-35152');
+  assert.equal(byExactSku[0]?.sku, 'LP805-35152');
+
+  const byCompactSku = searchCatalogProducts(SAMPLE_PRODUCTS, 'lp805 35152');
+  assert.equal(byCompactSku[0]?.sku, 'LP805-35152');
+
+  const byNumericSkuSuffix = searchCatalogProducts(SAMPLE_PRODUCTS, '75646P');
+  assert.equal(byNumericSkuSuffix[0]?.sku, 'CM916-75646P');
+});
+
+test('searchCatalogProducts finds products by name and multi-word tokens including out-of-stock', () => {
+  const byName = searchCatalogProducts(SAMPLE_PRODUCTS, 'cargador qi2');
+  assert.equal(byName.length, 1);
+  assert.equal(byName[0]?.id, 'p4');
+
+  const byBrandAndName = searchCatalogProducts(SAMPLE_PRODUCTS, 'anker cable');
+  assert.equal(byBrandAndName.length, 1);
+  assert.equal(byBrandAndName[0]?.sku, 'A81F6');
+});
+
+test('computeItemTotals handles custom unit price, fixed amount discount, and percentage discount', () => {
+  const base = createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[1], 'row-1');
+  assert.equal(base.unitPrice, 120);
+  assert.equal(base.sku, 'CM916-75646P');
+
+  // Override unit price & apply S/ 15 fixed discount on qty 2 => 2 * 110 - 15 = 205
+  const withAmountDiscount = computeItemTotals({
+    ...base,
+    quantity: 2,
+    unitPrice: 110,
+    discountMode: 'amount',
+    discountValue: 15,
+  });
+  assert.equal(withAmountDiscount.gross, 220);
+  assert.equal(withAmountDiscount.discountAmount, 15);
+  assert.equal(withAmountDiscount.lineTotal, 205);
+
+  // Percentage discount: 10% off 2 * 120 = 24 => 216
+  const withPercentDiscount = computeItemTotals({
+    ...base,
+    quantity: 2,
+    unitPrice: 120,
+    discountMode: 'percent',
+    discountValue: 10,
+  });
+  assert.equal(withPercentDiscount.discountAmount, 24);
+  assert.equal(withPercentDiscount.lineTotal, 216);
+
+  // Fixed discount exceeding gross clamps lineTotal to 0
+  const clamped = computeItemTotals({
+    ...base,
+    quantity: 1,
+    unitPrice: 50,
+    discountMode: 'amount',
+    discountValue: 999,
+  });
+  assert.equal(clamped.discountAmount, 50);
+  assert.equal(clamped.lineTotal, 0);
+});
+
+test('computeNoteTotals sums units, discounts, grand total, and syncs single payment', () => {
+  const item1 = {
+    ...createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[0], 'i1'),
+    quantity: 2,
+    unitPrice: 22,
+    discountMode: 'amount' as const,
+    discountValue: 4,
+  };
+  const item2 = {
+    ...createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[3], 'i2'),
+    quantity: 1,
+    unitPrice: 116,
+    discountMode: 'percent' as const,
+    discountValue: 10,
+  };
+
+  const totals = computeNoteTotals(
+    [item1, item2],
+    [{ id: 'pay1', method: 'Yape', amount: 0 }],
+    true
+  );
+
+  // item1: 44 - 4 = 40; item2: 116 - 11.60 = 104.40 => grandTotal = 144.40, totalUnits = 3
+  assert.equal(totals.totalUnits, 3);
+  assert.equal(totals.subtotalGross, 160);
+  assert.equal(totals.totalDiscount, 15.6);
+  assert.equal(totals.grandTotal, 144.4);
+  assert.equal(totals.totalPaid, 144.4);
+  assert.equal(totals.balanceDue, 0);
+});
+
+test('createDefaultCompany and createDefaultClient contain only real TecRuta info with no invented placeholders', async () => {
+  const { createDefaultClient, createDefaultCompany, resolveSalesNoteDefaults } = await import('./salesNote');
+  const { defaultPdfDesign } = await import('./catalog');
+
+  const company = createDefaultCompany(['970855278', '919147293'], 'tecruta.com');
+  assert.equal(company.name, 'TECRUTA');
+  assert.equal(company.ruc, '');
+  assert.equal(company.email, '');
+  assert.equal(company.addressLine1, '');
+  assert.equal(company.addressLine2, 'TECRUTA.COM');
+  assert.equal(company.phone, '970 855 278 / 919 147 293');
+
+  const client = createDefaultClient();
+  assert.equal(client.name, '');
+  assert.equal(client.docNumber, '');
+  assert.equal(client.address, '');
+
+  const resolved = resolveSalesNoteDefaults({
+    whatsapps: ['970855278'],
+    pdfDesign: defaultPdfDesign,
+    salesNoteProfile: {
+      companyName: 'TECRUTA S.A.C.',
+      ruc: '20612345678',
+      addressLine1: 'AV. REAL 123, LIMA',
+      addressLine2: 'TECRUTA.COM',
+      email: 'contacto@tecruta.com',
+      phone: '970 855 278',
+      defaultSeller: 'Paul',
+      series: 'NV01',
+      correlative: 42,
+    },
+  });
+  assert.equal(resolved.company.name, 'TECRUTA S.A.C.');
+  assert.equal(resolved.company.ruc, '20612345678');
+  assert.equal(resolved.defaultSeller, 'Paul');
+  assert.equal(resolved.correlative, 42);
+});
+
+test('sanitizeSaleNoteData validates payload, clamps invalid values, and rejects malformed inputs', async () => {
+  const { sanitizeSaleNoteData, isValidNoteId } = await import('./salesNote');
+
+  assert.equal(sanitizeSaleNoteData(null), null);
+  assert.equal(sanitizeSaleNoteData([]), null);
+  assert.equal(isValidNoteId('sn_12345_abcd'), true);
+  assert.equal(isValidNoteId('../etc/passwd'), false);
+  assert.equal(isValidNoteId('a'), false);
+
+  const sanitized = sanitizeSaleNoteData({
+    series: 'nv-01!!',
+    correlative: -5,
+    company: { name: '  TECRUTA  ', ruc: '20612345678' },
+    client: { name: 'Marcos', status: 'INVALID_STATUS' },
+    paymentCondition: 'UNKNOWN',
+    items: [
+      {
+        id: 'i1',
+        sku: 'lp805',
+        quantity: 2,
+        unitPrice: 50,
+        discountMode: 'percent',
+        discountValue: 180,
+      },
+    ],
+    payments: [{ id: 'p1', method: 'Yape', amount: -20 }],
+  });
+
+  assert.ok(sanitized);
+  assert.equal(sanitized.series, 'NV01');
+  assert.equal(sanitized.correlative, 1);
+  assert.equal(sanitized.company.name, 'TECRUTA');
+  assert.equal(sanitized.client.status, 'CANCELADO');
+  assert.equal(sanitized.paymentCondition, 'Contado');
+  assert.equal(sanitized.items[0]?.sku, 'LP805');
+  assert.equal(sanitized.items[0]?.discountValue, 100);
+  assert.equal(sanitized.payments[0]?.amount, 0);
+});
+
+test('saved notes archive helpers support upsert, filter, delete, next correlative, and summary', async () => {
+  const {
+    createDefaultClient,
+    createDefaultCompany,
+    deleteSavedNoteFromList,
+    filterSavedNotes,
+    getNextCorrelativeForSeries,
+    summarizeSavedNotes,
+    upsertSavedNote,
+  } = await import('./salesNote');
+
+  const makeSaved = (
+    id: string,
+    correlative: number,
+    clientName: string,
+    status: 'CANCELADO' | 'PENDIENTE' | 'PARCIAL' | 'ANULADO',
+    price: number,
+    updatedAt: string
+  ) => ({
+    id,
+    createdAt: updatedAt,
+    updatedAt,
+    data: {
+      series: 'NV01',
+      correlative,
+      company: createDefaultCompany(['970855278'], 'tecruta.com'),
+      client: { ...createDefaultClient(), name: clientName, status },
+      issueDateTime: '2026-12-12 / 12:00:00',
+      dueDate: '2026-12-12',
+      seller: 'Paul',
+      items: [
+        {
+          ...createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[0], `item-${id}`),
+          unitPrice: price,
+          quantity: 1,
+        },
+      ],
+      paymentCondition: 'Contado' as const,
+      payments: [{ id: 'pay-1', method: 'Yape' as const, amount: price }],
+      autoSyncSinglePayment: true,
+      notes: '',
+    },
+  });
+
+  let archive = upsertSavedNote(
+    [],
+    makeSaved('sn_1', 1, 'Marcos Quispe', 'CANCELADO', 100, '2026-12-12T10:00:00.000Z')
+  );
+  archive = upsertSavedNote(
+    archive,
+    makeSaved('sn_2', 2, 'Ana Torres', 'PENDIENTE', 55.5, '2026-12-12T11:00:00.000Z')
+  );
+  archive = upsertSavedNote(
+    archive,
+    makeSaved('sn_3', 5, 'Cliente Anulado', 'ANULADO', 999, '2026-12-12T12:00:00.000Z')
+  );
+
+  // Sorted newest first
+  assert.equal(archive[0]?.id, 'sn_3');
+  assert.equal(getNextCorrelativeForSeries(archive, 'NV01', 1), 6);
+
+  // Summary excludes ANULADO from active revenue
+  const summary = summarizeSavedNotes(archive);
+  assert.equal(summary.totalCount, 3);
+  assert.equal(summary.activeTotalAmount, 155.5);
+  assert.equal(summary.paidCount, 1);
+  assert.equal(summary.pendingCount, 1);
+  assert.equal(summary.annulledCount, 1);
+
+  // Filter by client name, correlative, SKU, and status
+  assert.equal(filterSavedNotes(archive, 'marcos').length, 1);
+  assert.equal(filterSavedNotes(archive, 'NV01-00000002').length, 1);
+  assert.equal(filterSavedNotes(archive, 'LP805').length, 3);
+  assert.equal(filterSavedNotes(archive, '', 'PENDIENTE').length, 1);
+
+  // Update existing note in place
+  archive = upsertSavedNote(
+    archive,
+    makeSaved('sn_2', 2, 'Ana Torres Actualizada', 'CANCELADO', 80, '2026-12-12T13:00:00.000Z')
+  );
+  assert.equal(archive.length, 3);
+  assert.equal(archive[0]?.data.client.name, 'Ana Torres Actualizada');
+
+  // Delete note
+  archive = deleteSavedNoteFromList(archive, 'sn_3');
+  assert.equal(archive.length, 2);
+  assert.equal(getNextCorrelativeForSeries(archive, 'NV01', 1), 3);
+});
+
+test('extractRecentClientsFromSavedNotes deduplicates real clients and excludes CLIENTES VARIOS', async () => {
+  const {
+    createDefaultClient,
+    createDefaultCompany,
+    extractRecentClientsFromSavedNotes,
+    computePaymentReconciliation,
+    createDeliveryItem,
+  } = await import('./salesNote');
+
+  const makeNote = (
+    id: string,
+    name: string,
+    docNumber: string,
+    phone: string,
+    updatedAt: string
+  ) => ({
+    id,
+    createdAt: updatedAt,
+    updatedAt,
+    data: {
+      series: 'NV01',
+      correlative: 1,
+      company: createDefaultCompany(['970855278'], 'tecruta.com'),
+      client: { ...createDefaultClient(), name, docNumber, phone },
+      issueDateTime: '2026-12-13 / 10:00:00',
+      dueDate: '2026-12-13',
+      seller: '',
+      items: [],
+      paymentCondition: 'Contado' as const,
+      payments: [{ id: 'p1', method: 'Yape' as const, amount: 0 }],
+      autoSyncSinglePayment: true,
+      notes: '',
+    },
+  });
+
+  const notes = [
+    makeNote('sn_a', 'CLIENTES VARIOS', '', '', '2026-12-13T12:00:00Z'),
+    makeNote('sn_b', 'Carlos Mendoza', '45821903', '987654321', '2026-12-13T11:00:00Z'),
+    makeNote('sn_c', 'carlos mendoza', '', '', '2026-12-13T10:00:00Z'),
+    makeNote('sn_d', 'Lucía Ramos', '71234567', '911222333', '2026-12-13T09:00:00Z'),
+  ];
+
+  const all = extractRecentClientsFromSavedNotes(notes);
+  assert.equal(all.length, 2);
+  assert.equal(all[0]?.name, 'Carlos Mendoza');
+  assert.equal(all[0]?.notesCount, 2);
+  assert.equal(all[0]?.docNumber, '45821903');
+
+  const filtered = extractRecentClientsFromSavedNotes(notes, '7123');
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0]?.name, 'Lucía Ramos');
+
+  assert.deepEqual(computePaymentReconciliation(100, 100), {
+    state: 'exact',
+    balanceDue: 0,
+    changeAmount: 0,
+  });
+  assert.deepEqual(computePaymentReconciliation(100, 60), {
+    state: 'due',
+    balanceDue: 40,
+    changeAmount: 0,
+  });
+  assert.deepEqual(computePaymentReconciliation(83.9, 100), {
+    state: 'change',
+    balanceDue: 0,
+    changeAmount: 16.1,
+  });
+
+  const delivery = createDeliveryItem('del-1', 12);
+  assert.equal(delivery.sku, 'ENVIO');
+  assert.equal(delivery.unitPrice, 12);
+});
+
+
+

@@ -1,0 +1,312 @@
+[
+  {
+    "id": "family-6",
+    "title": "UGREEN MagFlow PB773 10000mAh Qi2 25W con cable 30W",
+    "description": "",
+    "productIds": [
+      "cmunov7n1000xuopsrprch86x",
+      "cmunogihr000cuopsb7v4m2an",
+      "cmunnnfne0001uops8eosde20"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-7",
+    "title": "UGREEN MagFlow Air PB570 10000mAh Qi2 15W",
+    "description": "Batería magnética de 10000 mAh con carga inalámbrica Qi2 de 15 W y cable USB-C integrado de 30 W. Elige la referencia o edición que prefieras.",
+    "productIds": [
+      "cmvly27ri0015su9mbxvbjn7o",
+      "cmvlxn37q000gsu9mnd37yctp",
+      "cmugmr6xp00lsdq5djgidv1zr",
+      "cmugmr63h00lkdq5dtu31rz6h"
+    ],
+    "labels": {
+      "cmvly27ri0015su9mbxvbjn7o": "Negro",
+      "cmvlxn37q000gsu9mnd37yctp": "Edición Honkai: Star Rail",
+      "cmugmr6xp00lsdq5djgidv1zr": "Gris espacial (Versión Air)",
+      "cmugmr63h00lkdq5dtu31rz6h": "Blanco Marfil (Versión Air)"
+    },
+    "section": "power",
+    "deduplicate": false
+  },
+  {
+    "id": "family-9",
+    "title": "Mouse vertical UGREEN MU008 multimodo",
+    "description": "",
+    "productIds": [
+      "cmugmqsf100hhdq5dncjv323s",
+      "cmugmqro700hddq5d4u82q0do"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-10",
+    "title": "Audífonos UGREEN HiTune Max5c ANC",
+    "description": "",
+    "productIds": [
+      "cmugmq5kt00e5dq5djb5g9cs8",
+      "cmugmq4sm00dzdq5djrriuibc"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-11",
+    "title": "Audífonos UGREEN Studio Max2",
+    "description": "",
+    "productIds": [
+      "cmugmq3yn00dudq5dg3kx1p6u",
+      "cmugmq35p00dndq5dmm6fjvgq"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-12",
+    "title": "Audífonos UGREEN FitBuds WS213",
+    "description": "",
+    "productIds": [
+      "cmugmq28y00djdq5dc8p9lj0h",
+      "cmugmq1f300dddq5dw0qydmrp"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-13",
+    "title": "Audífonos UGREEN HiTune S3 WS209",
+    "description": "Audífonos de oído abierto con diseño tipo clip, Bluetooth 5.4, altavoces de 12 mm y hasta 30 horas de autonomía con el estuche. Disponibles en púrpura o negro.",
+    "productIds": [
+      "cmugmpydv00ctdq5ds3sg00ui",
+      "cmugmpxfr00codq5dljduwchy"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-14",
+    "title": "Cable UGREEN L536 USB-C a USB-C 240W",
+    "description": "Cable de carga ultrarrápida y datos UGREEN L536 USB-C a USB-C con potencia PD 3.1 de hasta 240W (48V/5A), chip E-Marker inteligente y velocidad de transferencia de 480 Mbps.",
+    "productIds": [
+      "cmugmpvxv00c7dq5d9ptr30te",
+      "cmugmpv3y00bydq5da9bxusb3"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-15",
+    "title": "Cable UGREEN L502 USB-C a USB-C trenzado 5A",
+    "description": "Cable USB-C a USB-C con revestimiento de nailon trenzado de alta resistencia, soporte de corriente de hasta 5A (100W PD) y transferencia de datos de 480 Mbps.",
+    "productIds": [
+      "cmugmpq7r00andq5d0w96epqz",
+      "cmugmppbx00aidq5dv0hbw29s"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-16",
+    "title": "Cable UGREEN L501 USB-C a USB-C trenzado 3A",
+    "description": "Cable USB-C a USB-C con exterior trenzado, diseñado para carga y sincronización de datos. Consulta el color y la longitud en cada opción.",
+    "productIds": [
+      "cmugmpohn00aedq5dzpwwt28v",
+      "cmugmpnne00aadq5d5pqmoz4e",
+      "cmugmpmu700a6dq5ddnuq4s3j",
+      "cmugmpm1r00a2dq5dwvgeutez"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-17",
+    "title": "Cable UGREEN US155 USB-A a Lightning 1m",
+    "description": "Cable de carga y sincronización UGREEN US155 de USB-A a Lightning de 1 metro para iPhone y iPad, con conectores reforzados y transmisión estable.",
+    "productIds": [
+      "cmugmpr0e00ardq5dak406h26",
+      "cmugmpkgk009wdq5dr60ud1vo",
+      "cmugmph9y009edq5djnvfhtcx"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-18",
+    "title": "Cable UGREEN US199 USB-A a Lightning 2.4A 1m",
+    "description": "Cable UGREEN US199 de USB-A a Lightning de 1 metro con soporte de carga rápida de hasta 2.4A y cubierta trenzada de alta durabilidad para dispositivos Apple.",
+    "productIds": [
+      "cmugmpuc200bodq5d820xq5cb",
+      "cmugmpl6v009zdq5dwjuqaggh"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-19",
+    "title": "Cable UGREEN L513 USB-C a USB-C PD",
+    "description": "Cable UGREEN L513 USB-C a USB-C con soporte Power Delivery para carga rápida y transferencia de datos en acabado gris espacial.",
+    "productIds": [
+      "cmugmpfny008wdq5dkrprw4kh",
+      "cmugmpeye008mdq5dfanmh0i1"
+    ],
+    "labels": {},
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-20",
+    "title": "Cable UGREEN Uno L509 USB-C a USB-C 100W (Negro)",
+    "description": "Cable USB-C a USB-C de 100W con pantalla LED digital integrada y acabado trenzado en color Negro. Opciones disponibles en 1 m, 2 m y 3 m.",
+    "productIds": [
+      "cmvndr6h10006yi1xchs19xmg",
+      "cmvn70ged005jwz88ybux4uhr",
+      "cmvnfuf650034yi1xz2gmmsep"
+    ],
+    "labels": {
+      "cmvndr6h10006yi1xchs19xmg": "1 metro",
+      "cmvn70ged005jwz88ybux4uhr": "2 metros",
+      "cmvnfuf650034yi1xz2gmmsep": "3 metros"
+    },
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-20-purple",
+    "title": "Cable UGREEN Uno L509 USB-C a USB-C 100W (Púrpura)",
+    "description": "Cable USB-C a USB-C de 100W con pantalla LED digital integrada y acabado trenzado en color Púrpura. Opciones disponibles en 1 m y 2 m.",
+    "productIds": [
+      "cmugmpdfk0083dq5dzunchvhx",
+      "cmugmpe66008cdq5d3jazt8vl"
+    ],
+    "labels": {
+      "cmugmpdfk0083dq5dzunchvhx": "1 metro",
+      "cmugmpe66008cdq5d3jazt8vl": "2 metros"
+    },
+    "section": "usb",
+    "deduplicate": false
+  },
+  {
+    "id": "family-21",
+    "title": "Cargador UGREEN Uno RG CD359 30W GaN",
+    "description": "Cargador de pared UGREEN Uno RG CD359 de 30W con tecnología GaN, diseño robótico y pantalla LED interactiva con expresiones según el estado de carga.",
+    "productIds": [
+      "cmvm6oj2z004s7v87gv2ue56j",
+      "cmugmow2g0036dq5dxp7vxxu0",
+      "cmugmov6d002udq5dwlik54on"
+    ],
+    "labels": {
+      "cmvm6oj2z004s7v87gv2ue56j": "Gris espacial / Negro",
+      "cmugmow2g0036dq5dxp7vxxu0": "Púrpura",
+      "cmugmov6d002udq5dwlik54on": "Rosa / azul"
+    },
+    "section": "wall",
+    "deduplicate": false
+  },
+  {
+    "id": "family-22",
+    "title": "Cargador UGREEN Uno RG CD361 65W GaN",
+    "description": "Cargador rápido de pared Ugreen Uno RG CD361 de 65W con tecnología GaN, pantalla LED robotizada con expresiones y 3 puertos (2x USB-C + 1x USB-A) para laptop, tablet y celular.",
+    "productIds": [
+      "cmugmoua7002idq5dj3z8n38p",
+      "cmugmothj0026dq5du0gjl9v2"
+    ],
+    "labels": {
+      "cmugmoua7002idq5dj3z8n38p": "Gris espacial / Negro",
+      "cmugmothj0026dq5du0gjl9v2": "Púrpura"
+    },
+    "section": "wall",
+    "deduplicate": false
+  },
+  {
+    "id": "family-23",
+    "title": "Cable UGREEN HD171 HDMI 2.1 8K 48Gbps",
+    "description": "Cable HDMI 2.1 certificado Ugreen con soporte 8K @ 60Hz y 4K @ 240Hz, ancho de banda de 48 Gbps, eARC, Dolby Atmos y cubierta trenzada de alta resistencia.",
+    "productIds": [
+      "cmugmp99s006xdq5d4c1vgifl",
+      "cmugmp8eu006udq5dx3bup5ck"
+    ],
+    "labels": {
+      "cmugmp99s006xdq5d4c1vgifl": "2 m",
+      "cmugmp8eu006udq5dx3bup5ck": "1 m"
+    },
+    "section": "av",
+    "deduplicate": false
+  },
+  {
+    "id": "family-24",
+    "title": "Estuche UGREEN LP128-50274 de gran tamaño",
+    "description": "Estuche rígido protector Ugreen fabricado en EVA para discos duros HDD/SSD de 2.5\" y accesorios electrónicos, resistente a golpes y salpicaduras.",
+    "productIds": [
+      "cmvpyxbka004o14lvzgq2d2w5"
+    ],
+    "labels": {},
+    "section": "access",
+    "deduplicate": true
+  },
+  {
+    "id": "family-25",
+    "title": "Micrófono USB UGREEN CM769-35629 con RGB",
+    "description": "Micrófono condensador de escritorio USB Ugreen CM769 con reducción de ruido ENC, retroiluminación LED RGB, monitoreo en tiempo real y base metálica antivibración.",
+    "productIds": [
+      "cmvotd36g001cik9f107nxq6m"
+    ],
+    "labels": {},
+    "section": "audio",
+    "deduplicate": true
+  },
+  {
+    "id": "family-26",
+    "title": "Cargador de coche UGREEN EC705 130W",
+    "description": "Cargador de coche de tres puertos y hasta 130 W totales, con carga PD de hasta 100 W en un puerto compatible. Consulta la presentación con o sin cable.",
+    "productIds": [
+      "cmugmorxa001mdq5dfxokuqqr",
+      "cmugmopf2000tdq5deg9y3907"
+    ],
+    "labels": {
+      "cmugmorxa001mdq5dfxokuqqr": "Solo cargador 130W",
+      "cmugmopf2000tdq5deg9y3907": "Con cable USB-C 100W incluido"
+    },
+    "section": "auto",
+    "deduplicate": false
+  },
+  {
+    "id": "family-27",
+    "title": "Cable UGREEN L531 retráctil USB-C 100W 1m",
+    "description": "Cable USB-C a USB-C retráctil de 1 metro y hasta 100 W. Su formato compacto permite ajustar la longitud y guardarlo fácilmente; disponible en edición estándar y Honkai: Star Rail.",
+    "productIds": [
+      "cmvtqfm01003513cxqmgzry2w",
+      "cmvrdyjdm001a13w9n5a1mgkw"
+    ],
+    "labels": {},
+    "section": "",
+    "deduplicate": false
+  },
+  {
+    "id": "family-28",
+    "title": "Cargador Anker Nano 45W GaN USB-C – Carga rápida en tamaño de bolsillo",
+    "description": "Cargador de pared ultracompacto Anker Nano de 45W con tecnología GaN, enchufe plegable y puerto USB-C para MacBook Air, iPad, iPhone y smartphones Galaxy.",
+    "productIds": [
+      "cmw1bnwcz001435n1evsyvzp5",
+      "cmw1bs0pw001f35n1s8ccx031"
+    ],
+    "labels": {
+      "cmw1bnwcz001435n1evsyvzp5": "Modelo A2692",
+      "cmw1bs0pw001f35n1s8ccx031": "Versión Compacta"
+    },
+    "section": "wall",
+    "deduplicate": true
+  }
+]

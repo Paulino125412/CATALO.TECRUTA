@@ -1,0 +1,6 @@
+{
+  "name": "TecRuta Catálogo & Gestión Unificada",
+  "description": "Plataforma unificada de catálogo interactivo, sincronización manual de API, edición de inventario, generador de PDF profesional de alta legibilidad y control visual de gastos mensuales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
