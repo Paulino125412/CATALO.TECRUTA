@@ -53,6 +53,7 @@ import {
   createSaleNoteItemFromProduct,
   deleteSavedNoteFromList,
   extractRecentClientsFromSavedNotes,
+  findFirstUnnamedItem,
   formatAmount,
   formatCorrelative,
   formatNoteDateDisplay,
@@ -290,10 +291,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const [exportingPdf, setExportingPdf] = useState(false);
   const [confirmingNewNote, setConfirmingNewNote] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const [unnamedItemIds, setUnnamedItemIds] = useState<Record<string, boolean>>({});
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const clientContainerRef = useRef<HTMLDivElement>(null);
+  const itemNameInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const lastSyncedSharedCompanyRef = useRef<string>(
     JSON.stringify({
       profile: data.settings.salesNoteProfile || null,
@@ -644,6 +647,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   }
 
   function handleUpdateItem(id: string, patch: Partial<SaleNoteItem>) {
+    if (patch.description !== undefined && patch.description.trim().length > 0) {
+      setUnnamedItemIds((prev) => {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    }
     setNote((prev) =>
       applyAutoStatus({
         ...prev,
@@ -655,6 +666,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   }
 
   function handleRemoveItem(id: string) {
+    setUnnamedItemIds((prev) => {
+      if (!prev[id]) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setNote((prev) =>
       applyAutoStatus({
         ...prev,
@@ -894,6 +911,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       return null;
     }
 
+    if (!validateItemsHaveNames()) {
+      return null;
+    }
+
     savingLockRef.current = true;
     setSavingNote(true);
     try {
@@ -979,6 +1000,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setConfirmingAnnul(false);
     setConfirmingNewNote(false);
     setHighlightedItemId(null);
+    setUnnamedItemIds({});
     setQuery('');
     setDropdownOpen(false);
     setActiveSubTab('editor');
@@ -1011,6 +1033,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setConfirmingAnnul(false);
     setConfirmingNewNote(false);
     setHighlightedItemId(null);
+    setUnnamedItemIds({});
     setActiveSubTab('editor');
     setMobileView('editor');
     onNotify(
@@ -1145,6 +1168,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setConfirmingAnnul(false);
     setConfirmingNewNote(false);
     setHighlightedItemId(null);
+    setUnnamedItemIds({});
     setQuery('');
     setDropdownOpen(false);
     setActiveSubTab('editor');
@@ -1261,11 +1285,41 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     }
   }
 
+  function validateItemsHaveNames(): boolean {
+    const firstMissing = findFirstUnnamedItem(note.items);
+    if (!firstMissing) {
+      setUnnamedItemIds({});
+      return true;
+    }
+
+    const missingMap: Record<string, boolean> = {};
+    for (const item of note.items) {
+      if (!(item.description || '').trim()) {
+        missingMap[item.id] = true;
+      }
+    }
+    setUnnamedItemIds(missingMap);
+    setMobileView('editor');
+    onNotify(`Falta el nombre del producto en el ítem ${firstMissing.index}`, 'error');
+
+    requestAnimationFrame(() => {
+      const targetInput = itemNameInputRefs.current[firstMissing.id];
+      if (targetInput) {
+        targetInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetInput.focus();
+      }
+    });
+    return false;
+  }
+
   async function handleDownloadPdf() {
     if (exportingPdf) return;
     if (note.items.length === 0) {
       onNotify('Agrega al menos un producto antes de descargar la Nota de Venta.', 'error');
       searchInputRef.current?.focus();
+      return;
+    }
+    if (!validateItemsHaveNames()) {
       return;
     }
     setExportingPdf(true);
@@ -1691,34 +1745,57 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                     const stockLimit = linkedProduct ? Math.max(0, Number(linkedProduct.stock) || 0) : null;
                     const stockExceeded = stockLimit !== null && item.quantity > stockLimit;
                     const hasExtraOptions = computed.discountAmount > 0;
+                    const hasNameError = Boolean(unnamedItemIds[item.id]);
+                    const showInlineNameInput =
+                      !item.productId || hasNameError || !item.description.trim();
 
                     return (
                       <div
                         key={item.id}
                         data-testid={`note-item-${item.id}`}
                         className={`rounded-xl border p-3.5 transition-colors ${
-                          isHighlighted
-                            ? 'bg-[#F3F3F3] border-[#2B2B2B]'
-                            : 'bg-white border-[#DDDDDD]'
+                          hasNameError
+                            ? 'bg-red-50/30 border-red-400'
+                            : isHighlighted
+                              ? 'bg-[#F3F3F3] border-[#2B2B2B]'
+                              : 'bg-white border-[#DDDDDD]'
                         }`}
                       >
                         {/* Top row: Product name + line total + delete */}
                         <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0 flex-1">
-                            {!item.productId ? (
-                              <input
-                                type="text"
-                                aria-label="Nombre del producto"
-                                value={item.description}
-                                onChange={(e) =>
-                                  handleUpdateItem(item.id, { description: e.target.value })
-                                }
-                                placeholder="Nombre del producto o servicio…"
-                                className="w-full h-9 px-2.5 text-sm font-semibold bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] placeholder:text-[#6B6B6B]/70 focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
-                              />
+                            {showInlineNameInput ? (
+                              <div>
+                                <input
+                                  ref={(el) => {
+                                    itemNameInputRefs.current[item.id] = el;
+                                  }}
+                                  type="text"
+                                  aria-label="Nombre del producto"
+                                  aria-invalid={hasNameError}
+                                  value={item.description}
+                                  onChange={(e) =>
+                                    handleUpdateItem(item.id, { description: e.target.value })
+                                  }
+                                  placeholder="Nombre del producto o servicio…"
+                                  className={`w-full h-9 px-2.5 text-sm font-semibold rounded-lg text-[#2B2B2B] placeholder:text-[#6B6B6B]/70 focus:bg-white focus:outline-none ${
+                                    hasNameError
+                                      ? 'bg-red-50/60 border border-red-500 ring-1 ring-red-500/30 focus:border-red-600'
+                                      : 'bg-[#F3F3F3] border border-[#DDDDDD] focus:border-[#2B2B2B]'
+                                  }`}
+                                />
+                                {hasNameError && (
+                                  <p
+                                    role="alert"
+                                    className="text-[11px] font-semibold text-red-600 mt-1"
+                                  >
+                                    Falta el nombre del producto
+                                  </p>
+                                )}
+                              </div>
                             ) : (
                               <p className="text-sm font-semibold text-[#2B2B2B] leading-snug break-words">
-                                {item.description || 'Producto sin descripción'}
+                                {item.description}
                               </p>
                             )}
 

@@ -656,7 +656,7 @@ test('PAGADO display label, auto status calculation, dd/mm/aaaa dates, and condi
     showBrand: false,
   });
   assert.deepEqual(
-    getVisibleTableColumns([{ ...minimalItem, sku: 'SRV-01', discountValue: 5, brand: 'TECRUTA' }]),
+    getVisibleTableColumns([{ ...minimalItem, sku: 'SRV-01', discountValue: 5, brand: 'UGREEN' }]),
     { showSku: true, showDiscount: true, showBrand: true }
   );
 
@@ -760,6 +760,112 @@ test('shared company settings preserve optional Yape/Plin, bank accounts, warran
   assert.equal(resolved.company.bankAccounts, 'BCP Soles: 191-12345678-0-99');
   assert.equal(resolved.company.warrantyText, 'Garantía de 6 meses por fallas de fábrica.');
 });
+
+test('brand hides company name / empty values and units display NIU as UND and ZZ as SERV without mutating codes', async () => {
+  const {
+    formatItemBrandForDisplay,
+    formatUnitForDisplay,
+    getVisibleTableColumns,
+  } = await import('./salesNote');
+
+  // Brand equal to company name or empty is hidden
+  assert.equal(formatItemBrandForDisplay('TECRUTA', 'TECRUTA'), '');
+  assert.equal(formatItemBrandForDisplay('  tecruta  ', 'TECRUTA S.A.C.'), '');
+  assert.equal(formatItemBrandForDisplay('', 'TECRUTA'), '');
+  assert.equal(formatItemBrandForDisplay('UGREEN', 'TECRUTA'), 'UGREEN');
+  assert.equal(formatItemBrandForDisplay('Mi Tienda', 'MI TIENDA'), '');
+
+  const makeItem = (id: string, brand: string) => ({
+    id,
+    sku: '',
+    quantity: 1,
+    unit: 'NIU',
+    description: 'Producto',
+    model: '',
+    brand,
+    catalogPrice: 50,
+    unitPrice: 50,
+    discountMode: 'amount' as const,
+    discountValue: 0,
+  });
+
+  // Only TECRUTA / empty brands -> hide MARCA column
+  assert.equal(
+    getVisibleTableColumns([makeItem('1', 'TECRUTA'), makeItem('2', '')], 'TECRUTA').showBrand,
+    false
+  );
+  // Distinct brand present -> show MARCA column
+  assert.equal(
+    getVisibleTableColumns([makeItem('1', 'TECRUTA'), makeItem('2', 'UGREEN')], 'TECRUTA').showBrand,
+    true
+  );
+
+  // Unit display mapping leaves original codes untouched
+  const storedItem = makeItem('u1', '');
+  assert.equal(formatUnitForDisplay(storedItem.unit), 'UND');
+  assert.equal(storedItem.unit, 'NIU');
+  assert.equal(formatUnitForDisplay('ZZ'), 'SERV');
+  assert.equal(formatUnitForDisplay('zz'), 'SERV');
+  assert.equal(formatUnitForDisplay('CAJA'), 'CAJA');
+  assert.equal(formatUnitForDisplay('PAR'), 'PAR');
+});
+
+test('shouldShowDueDate displays Vencimiento only on Crédito with a due date different from issue date', async () => {
+  const { shouldShowDueDate } = await import('./salesNote');
+
+  // Contado -> hidden even if dates differ
+  assert.equal(
+    shouldShowDueDate({
+      paymentCondition: 'Contado',
+      issueDateTime: '2026-12-15 / 10:00:00',
+      dueDate: '2026-12-30',
+    }),
+    false
+  );
+
+  // Contraentrega -> hidden
+  assert.equal(
+    shouldShowDueDate({
+      paymentCondition: 'Contraentrega',
+      issueDateTime: '2026-12-15 / 10:00:00',
+      dueDate: '2026-12-20',
+    }),
+    false
+  );
+
+  // Crédito with dueDate === issueDate -> hidden
+  assert.equal(
+    shouldShowDueDate({
+      paymentCondition: 'Crédito',
+      issueDateTime: '2026-12-15 / 10:00:00',
+      dueDate: '2026-12-15',
+    }),
+    false
+  );
+
+  // Crédito with distinct dueDate -> visible
+  assert.equal(
+    shouldShowDueDate({
+      paymentCondition: 'Crédito',
+      issueDateTime: '2026-12-15 / 10:00:00',
+      dueDate: '2026-12-30',
+    }),
+    true
+  );
+});
+
+test('findFirstUnnamedItem locates the 1-based index of the first item missing a product name', async () => {
+  const { createBlankManualItem, findFirstUnnamedItem } = await import('./salesNote');
+
+  const named = { ...createBlankManualItem('a'), description: 'Cable USB-C 100W' };
+  const blank = createBlankManualItem('b');
+  const spaces = { ...createBlankManualItem('c'), description: '   ' };
+
+  assert.equal(findFirstUnnamedItem([named]), null);
+  assert.deepEqual(findFirstUnnamedItem([named, blank, spaces]), { id: 'b', index: 2 });
+  assert.deepEqual(findFirstUnnamedItem([spaces]), { id: 'c', index: 1 });
+});
+
 
 
 

@@ -12,11 +12,14 @@ import {
   extractPrimaryWhatsappDigits,
   formatAmount,
   formatCorrelative,
+  formatItemBrandForDisplay,
   formatNoteDateDisplay,
   formatSaleNoteStatusLabel,
+  formatUnitForDisplay,
   getVisibleTableColumns,
   paginateSalesNoteItems,
   resolveEffectivePayments,
+  shouldShowDueDate,
   shouldShowHowToPayBlock,
 } from '../lib/salesNote';
 
@@ -52,8 +55,8 @@ type TableColSpec = {
   align: 'left' | 'center' | 'right';
 };
 
-function buildTableColumnSpecs(items: SaleNoteItem[]): TableColSpec[] {
-  const { showSku, showDiscount, showBrand } = getVisibleTableColumns(items);
+function buildTableColumnSpecs(items: SaleNoteItem[], companyName: string): TableColSpec[] {
+  const { showSku, showDiscount, showBrand } = getVisibleTableColumns(items, companyName);
 
   // Exact mm widths totaling 182mm (matching salesNotePdf.ts 1:1)
   const skuMm = showSku ? 24 : 0;
@@ -112,6 +115,7 @@ export function SalesNoteDocument({ note, id }: Props) {
 
   const issueDateDisplay = formatNoteDateDisplay(note.issueDateTime);
   const dueDateDisplay = formatNoteDateDisplay(note.dueDate);
+  const showDueDate = shouldShowDueDate(note);
   const statusLabel = formatSaleNoteStatusLabel(note.client.status);
   const isAnnulled = note.client.status === 'ANULADO';
 
@@ -163,7 +167,10 @@ export function SalesNoteDocument({ note, id }: Props) {
   ].filter(Boolean);
 
   const clientDisplayName = note.client.name.trim();
-  const columns = useMemo(() => buildTableColumnSpecs(note.items), [note.items]);
+  const columns = useMemo(
+    () => buildTableColumnSpecs(note.items, companyDisplayName),
+    [note.items, companyDisplayName]
+  );
   const descCol = columns.find((c) => c.key === 'desc');
   const approxDescChars = Math.max(28, Math.round(((descCol?.widthPct || 40) / 100) * 96));
 
@@ -254,7 +261,7 @@ export function SalesNoteDocument({ note, id }: Props) {
                         key={col.key}
                         className={`py-2.5 ${padClass} text-center uppercase text-[9.5px] text-[#6B6B6B]`}
                       >
-                        {item.unit || 'NIU'}
+                        {formatUnitForDisplay(item.unit)}
                       </td>
                     );
                   }
@@ -264,17 +271,18 @@ export function SalesNoteDocument({ note, id }: Props) {
                         key={col.key}
                         className={`py-2.5 ${padClass} text-[#2B2B2B] font-semibold leading-snug break-words overflow-hidden`}
                       >
-                        {item.description || 'PRODUCTO'}
+                        {(item.description || '').trim()}
                       </td>
                     );
                   }
                   if (col.key === 'brand') {
+                    const visibleBrand = formatItemBrandForDisplay(item.brand, companyDisplayName);
                     return (
                       <td
                         key={col.key}
                         className={`py-2.5 ${padClass} uppercase text-[9.5px] text-[#6B6B6B] break-words leading-snug`}
                       >
-                        {item.brand || '—'}
+                        {visibleBrand}
                       </td>
                     );
                   }
@@ -472,8 +480,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                     </span>
                   </div>
 
-                  {dueDateDisplay && (
-                    <div className="flex items-baseline justify-between gap-3">
+                  {showDueDate && dueDateDisplay && (
+                    <div
+                      data-testid="sales-note-due-date-row"
+                      className="flex items-baseline justify-between gap-3"
+                    >
                       <span className="text-[#6B6B6B] font-medium whitespace-nowrap shrink-0">
                         Vencimiento
                       </span>

@@ -1404,17 +1404,95 @@ export type VisibleTableColumns = {
   showBrand: boolean;
 };
 
+function stripCompanySuffixes(normalizedName: string): string {
+  return normalizedName
+    .replace(/\./g, ' ')
+    .replace(/\b(s\s*a\s*c|s\s*r\s*l|e\s*i\s*r\s*l|s\s*a|peru)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Returns the item brand only when it is non-empty and distinct from the company's own name
+ * (e.g., hides "TECRUTA" when the company is TECRUTA / TECRUTA S.A.C.).
+ */
+export function formatItemBrandForDisplay(brand: string, companyName = 'TECRUTA'): string {
+  const trimmed = (brand || '').trim();
+  if (!trimmed) return '';
+
+  const brandNorm = norm(trimmed);
+  if (!brandNorm) return '';
+
+  const companyNorm = norm(companyName || 'TECRUTA');
+  if (companyNorm) {
+    if (brandNorm === companyNorm) return '';
+    const companyBase = stripCompanySuffixes(companyNorm);
+    const brandBase = stripCompanySuffixes(brandNorm);
+    if (companyBase && (brandNorm === companyBase || brandBase === companyBase)) {
+      return '';
+    }
+  }
+
+  return trimmed;
+}
+
+/**
+ * Formats SUNAT/internal unit codes for human-readable display on A4 & PDF
+ * without mutating the underlying saved unit codes.
+ */
+export function formatUnitForDisplay(unit: string): string {
+  const code = (unit || '').trim().toUpperCase();
+  if (!code || code === 'NIU') return 'UND';
+  if (code === 'ZZ') return 'SERV';
+  return code;
+}
+
+/**
+ * Shows the due date row ONLY when payment condition is "Crédito"
+ * and the due date differs from the issue date.
+ */
+export function shouldShowDueDate(
+  note: Pick<SaleNoteDocumentData, 'paymentCondition' | 'issueDateTime' | 'dueDate'>
+): boolean {
+  if (note.paymentCondition !== 'Crédito') return false;
+  const dueDisplay = formatNoteDateDisplay(note.dueDate);
+  if (!dueDisplay) return false;
+  const issueDisplay = formatNoteDateDisplay(note.issueDateTime);
+  if (issueDisplay && dueDisplay === issueDisplay) return false;
+  return true;
+}
+
+/**
+ * Finds the first item missing a product name (1-based index for user messaging).
+ */
+export function findFirstUnnamedItem(
+  items: SaleNoteItem[]
+): { id: string; index: number } | null {
+  for (let i = 0; i < items.length; i++) {
+    if (!(items[i].description || '').trim()) {
+      return { id: items[i].id, index: i + 1 };
+    }
+  }
+  return null;
+}
+
 /**
  * Determines which optional columns have data so empty columns (code, discount, brand)
  * are hidden and their width is reclaimed for a wider, easier-to-read description column.
+ * The MARCA column is shown only when at least one item has a brand distinct from companyName.
  */
-export function getVisibleTableColumns(items: SaleNoteItem[]): VisibleTableColumns {
+export function getVisibleTableColumns(
+  items: SaleNoteItem[],
+  companyName = 'TECRUTA'
+): VisibleTableColumns {
   if (items.length === 0) {
     return { showSku: false, showDiscount: false, showBrand: false };
   }
   const showSku = items.some((it) => Boolean((it.sku || '').trim()));
   const showDiscount = items.some((it) => computeItemTotals(it).discountAmount > 0);
-  const showBrand = items.some((it) => Boolean((it.brand || '').trim()));
+  const showBrand = items.some((it) =>
+    Boolean(formatItemBrandForDisplay(it.brand, companyName))
+  );
   return { showSku, showDiscount, showBrand };
 }
 

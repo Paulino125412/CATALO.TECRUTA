@@ -10,10 +10,13 @@ import {
   extractPrimaryWhatsappDigits,
   formatAmount,
   formatCorrelative,
+  formatItemBrandForDisplay,
   formatNoteDateDisplay,
   formatSaleNoteStatusLabel,
+  formatUnitForDisplay,
   getVisibleTableColumns,
   resolveEffectivePayments,
+  shouldShowDueDate,
   shouldShowHowToPayBlock,
 } from './salesNote.ts';
 
@@ -131,7 +134,10 @@ type PdfColumn = {
 };
 
 function buildPdfColumns(note: SaleNoteDocumentData, usableWidth: number): PdfColumn[] {
-  const { showSku, showDiscount, showBrand } = getVisibleTableColumns(note.items);
+  const { showSku, showDiscount, showBrand } = getVisibleTableColumns(
+    note.items,
+    note.company.name
+  );
 
   const skuW = showSku ? 24 : 0;
   const qtyW = 12;
@@ -230,6 +236,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   const issueDateDisplay = formatNoteDateDisplay(note.issueDateTime);
   const dueDateDisplay = formatNoteDateDisplay(note.dueDate);
+  const showDueDate = shouldShowDueDate(note);
   const statusLabel = formatSaleNoteStatusLabel(note.client.status);
   const isAnnulled = note.client.status === 'ANULADO';
 
@@ -380,7 +387,9 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   const rightMetaX = dividerX + 5;
   const rightMetaRows: [string, string][] = [
     ['Estado', statusLabel],
-    ...(dueDateDisplay ? ([['Vencimiento', dueDateDisplay]] as [string, string][]) : []),
+    ...(showDueDate && dueDateDisplay
+      ? ([['Vencimiento', dueDateDisplay]] as [string, string][])
+      : []),
     ...(note.seller.trim() ? ([['Vendedor', note.seller.trim()]] as [string, string][]) : []),
   ];
 
@@ -504,14 +513,18 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
           maxLines = Math.max(maxLines, lines.length);
         } else if (col.key === 'desc') {
           setFont(true, 7.7, charcoal);
-          const lines = doc.splitTextToSize(item.description || 'PRODUCTO', col.width - 3.5);
+          const descText = (item.description || '').trim();
+          const lines = descText ? doc.splitTextToSize(descText, col.width - 3.5) : [];
           cellLines.set('desc', lines);
-          maxLines = Math.max(maxLines, lines.length);
+          maxLines = Math.max(maxLines, Math.max(1, lines.length));
         } else if (col.key === 'brand') {
           setFont(false, 7.2, midGray);
-          const lines = doc.splitTextToSize((item.brand || '—').toUpperCase(), col.width - 3);
+          const visibleBrand = formatItemBrandForDisplay(item.brand, note.company.name);
+          const lines = visibleBrand
+            ? doc.splitTextToSize(visibleBrand.toUpperCase(), col.width - 3)
+            : [];
           cellLines.set('brand', lines);
-          maxLines = Math.max(maxLines, lines.length);
+          maxLines = Math.max(maxLines, Math.max(1, lines.length));
         }
       }
 
@@ -540,13 +553,19 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
           doc.text(String(item.quantity), centerX, textBaseline, { align: 'center' });
         } else if (col.key === 'unit') {
           setFont(false, 7.2, midGray);
-          doc.text((item.unit || 'NIU').toUpperCase(), centerX, textBaseline, { align: 'center' });
+          doc.text(formatUnitForDisplay(item.unit), centerX, textBaseline, { align: 'center' });
         } else if (col.key === 'desc') {
-          setFont(true, 7.7, charcoal);
-          doc.text(cellLines.get('desc') || ['PRODUCTO'], leftX, textBaseline);
+          const descLines = cellLines.get('desc') || [];
+          if (descLines.length > 0) {
+            setFont(true, 7.7, charcoal);
+            doc.text(descLines, leftX, textBaseline);
+          }
         } else if (col.key === 'brand') {
-          setFont(false, 7.2, midGray);
-          doc.text(cellLines.get('brand') || ['—'], leftX, textBaseline);
+          const brandLines = cellLines.get('brand') || [];
+          if (brandLines.length > 0) {
+            setFont(false, 7.2, midGray);
+            doc.text(brandLines, leftX, textBaseline);
+          }
         } else if (col.key === 'price') {
           setFont(false, 7.7, charcoal);
           doc.text(formatAmount(item.unitPrice), rightX, textBaseline, { align: 'right' });
