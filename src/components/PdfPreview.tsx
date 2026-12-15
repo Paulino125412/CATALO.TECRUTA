@@ -11,13 +11,15 @@ import {
   type Settings,
   type PdfDesignSettings,
   sections,
-  money,
+  formatCatalogPrice,
+  syncFooterCurrencyText,
   label,
   imageSource,
   formatPhoneDisplay,
   formatStockBadgeText,
   computeAdaptiveSpecMetrics,
   resolveCardDescriptionAndSpecs,
+  formatCoverCountBadge,
 } from '../lib/catalog';
 import { type PdfPalette } from '../lib/pdf';
 
@@ -78,6 +80,8 @@ export function PdfPreview({
 }: Props) {
   const isMultiProductImage = activeImageCards.length > 1;
   const activeImageCard = activeImageCards[0] || filteredCards[0];
+  const fmtPrice = (amountPen: number) => formatCatalogPrice(amountPen, cfg);
+  const footerCenterText = syncFooterCurrencyText(cfg.footerCenterText, cur);
 
   const imageDimensionLabel =
     cfg.imageFormat === 'story_vertical'
@@ -87,16 +91,16 @@ export function PdfPreview({
       : '1600×1000 px';
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4 lg:sticky lg:top-20">
+    <div className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-[0_1px_3px_rgba(15,23,42,0.05)] space-y-4 lg:sticky lg:top-20">
       {/* Preview Header: synchronized strictly to the active WorkMode (no duplicate mode switches) */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
         <div>
-          <span className="text-[11px] font-bold uppercase tracking-wider text-[#0752CE]">
+          <span className="text-xs font-medium text-slate-500 block">
             {workMode === 'image'
-              ? `VISTA PREVIA IMAGEN PNG · ${imageDimensionLabel}`
-              : `VISTA PREVIA PDF · ${effectiveCopy.scopeSummary.toUpperCase()}`}
+              ? `Vista previa PNG · ${imageDimensionLabel}`
+              : `Vista previa PDF · ${effectiveCopy.scopeSummary}`}
           </span>
-          <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
+          <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 mt-0.5">
             {workMode === 'image'
               ? isMultiProductImage
                 ? `${activeImageCards.length} productos · Descripción compacta`
@@ -106,7 +110,7 @@ export function PdfPreview({
         </div>
 
         {workMode === 'pdf' ? (
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl">
             {[
               { id: 'cover' as const, label: 'Portada' },
               { id: 'products' as const, label: `Productos (${totalProductPages}p)` },
@@ -116,9 +120,9 @@ export function PdfPreview({
                 key={t.id}
                 type="button"
                 onClick={() => onSelectPdfPreviewTab(t.id)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                   previewTab === t.id
-                    ? 'bg-white text-[#0752CE] shadow-2xs'
+                    ? 'bg-white text-slate-950 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -127,7 +131,7 @@ export function PdfPreview({
             ))}
           </div>
         ) : (
-          <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
+          <span className="text-xs font-mono tabular-nums font-semibold text-emerald-700">
             {activeImageCards.length}/4 seleccionados
           </span>
         )}
@@ -262,7 +266,7 @@ export function PdfPreview({
                               className="font-mono font-extrabold shrink-0"
                               style={{ color: pal.accent }}
                             >
-                              {money(prod.price, cur)}
+                              {fmtPrice(prod.price)}
                             </span>
                           )}
                         </div>
@@ -317,7 +321,7 @@ export function PdfPreview({
                           className="px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold text-white shrink-0"
                           style={{ backgroundColor: pal.accent }}
                         >
-                          {money(hero.price, cur)}
+                          {fmtPrice(hero.price)}
                         </span>
                       )}
                     </div>
@@ -372,12 +376,24 @@ export function PdfPreview({
                     {cfg.coverShippingText || settings.shipping}
                   </div>
                 </div>
-                <div
-                  className="px-2.5 py-1 rounded-lg text-[10px] font-extrabold shrink-0 font-mono tabular-nums text-white"
-                  style={{ backgroundColor: pal.accent }}
-                >
-                  {filteredCards.reduce((a, b) => a + b.variants.length, 0)} items
-                </div>
+                {(() => {
+                  const coverBadge = formatCoverCountBadge(
+                    filteredCards.length,
+                    filteredCards.reduce((a, b) => a + b.variants.length, 0)
+                  );
+                  return (
+                    <div
+                      data-testid="cover-count-badge"
+                      className="px-2.5 py-1 rounded-lg shrink-0 font-mono tabular-nums text-white text-right leading-tight"
+                      style={{ backgroundColor: pal.accent }}
+                    >
+                      <div className="text-[10px] font-extrabold">{coverBadge.primary}</div>
+                      <div className="text-[9px] text-blue-100 font-semibold">
+                        {coverBadge.secondary}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -387,14 +403,14 @@ export function PdfPreview({
       {/* ==================== PREVIEW 2: PÁGINAS DE PRODUCTOS ==================== */}
       {workMode === 'pdf' && previewTab === 'products' && (
         <div className="space-y-3">
-          <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 text-xs">
-            <div className="font-semibold text-slate-700">
+          <div className="flex items-center justify-between bg-slate-50/85 border border-slate-200/80 rounded-xl px-3.5 py-2 text-xs">
+            <div className="font-medium text-slate-600">
               Hoja{' '}
               <strong className="font-mono tabular-nums text-[#0752CE]">
                 {safePageIndex + 1}
               </strong>{' '}
-              de <strong className="font-mono tabular-nums">{totalProductPages}</strong> ·{' '}
-              <span className="font-bold text-slate-900">
+              de <strong className="font-mono tabular-nums text-slate-900">{totalProductPages}</strong> ·{' '}
+              <span className="font-semibold text-slate-800">
                 {cardsPerPage} {cardsPerPage === 1 ? 'ficha' : 'fichas'} por página
               </span>
             </div>
@@ -403,7 +419,7 @@ export function PdfPreview({
                 type="button"
                 disabled={safePageIndex <= 0}
                 onClick={() => onChangePageIndex(Math.max(0, safePageIndex - 1))}
-                className="p-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
                 aria-label="Página anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
@@ -414,7 +430,7 @@ export function PdfPreview({
                 onClick={() =>
                   onChangePageIndex(Math.min(totalProductPages - 1, safePageIndex + 1))
                 }
-                className="p-1 rounded border border-slate-300 bg-white disabled:opacity-40"
+                className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition-colors"
                 aria-label="Página siguiente"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -449,7 +465,9 @@ export function PdfPreview({
             </div>
 
             <div
-              className={`p-4 grid gap-3.5 flex-1 ${
+              className={`grid flex-1 ${
+                cfg.layoutMode === 'six_compact' ? 'p-3 gap-2.5' : 'p-4 gap-3.5'
+              } ${
                 cfg.layoutMode === 'one_detailed' || cfg.layoutMode === 'two_stacked'
                   ? 'grid-cols-1'
                   : cfg.layoutMode === 'three_columns' || cfg.layoutMode === 'six_compact'
@@ -465,55 +483,111 @@ export function PdfPreview({
                 });
                 const totalStock = c.variants.reduce((a, b) => a + b.stock, 0);
                 const stockBadge = formatStockBadgeText(totalStock, cfg);
+                const isSixCompact = cfg.layoutMode === 'six_compact';
                 const isCompact =
                   cfg.layoutMode === 'compact_grid_4' ||
                   cfg.layoutMode === 'compact_list' ||
-                  cfg.layoutMode === 'six_compact';
+                  isSixCompact;
                 const specMetrics = computeAdaptiveSpecMetrics(
                   resolvedPdfCard.specs,
                   isCompact ? Math.min(3, cfg.specsMaxCount || 2) : cfg.specsMaxCount || 3,
                   isCompact
                 );
+                const discountPct =
+                  cfg.showPrices &&
+                  cfg.showDiscountBadge &&
+                  p.compareAtPrice &&
+                  p.compareAtPrice > p.price
+                    ? Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)
+                    : 0;
+                const showPhotoBrandPill =
+                  cfg.showBrandBadge && cfg.brandBadgeStyle === 'pill_photo';
+                const showPhotoDiscount = discountPct >= 5;
 
                 return (
                   <div
                     key={c.id}
-                    className="rounded-xl p-3.5 flex flex-col justify-between border shadow-xs"
+                    className={`rounded-xl flex flex-col justify-between border shadow-xs min-w-0 overflow-hidden ${
+                      isSixCompact ? 'p-2.5' : 'p-3.5'
+                    }`}
                     style={{
                       backgroundColor: pal.cardBg,
                       borderColor: pal.cardBorder,
                     }}
                   >
                     <div
-                      className={`grid gap-3 ${
-                        cfg.layoutMode === 'three_columns'
+                      className={`grid ${isSixCompact ? 'gap-2' : 'gap-3'} ${
+                        cfg.layoutMode === 'three_columns' || isSixCompact
                           ? 'grid-cols-1'
                           : 'grid-cols-1 sm:grid-cols-[38%_1fr]'
                       }`}
                     >
                       <div
-                        className="rounded-lg p-2.5 flex flex-col items-center justify-between border relative"
+                        className={`rounded-lg flex flex-col items-center justify-between border relative ${
+                          isSixCompact ? 'p-2' : 'p-2.5'
+                        }`}
                         style={{ backgroundColor: pal.photoBg, borderColor: '#E2E8F0' }}
                       >
-                        {cfg.showBrandBadge && cfg.brandBadgeStyle === 'pill_photo' && (
-                          <span
-                            className="w-full text-center py-0.5 px-2 rounded bg-white text-[9px] font-extrabold uppercase border border-slate-200 break-words"
-                            style={{ color: pal.accent }}
+                        {(showPhotoBrandPill || showPhotoDiscount) && (
+                          <div
+                            className={`w-full flex gap-1 min-w-0 ${
+                              showPhotoBrandPill &&
+                              showPhotoDiscount &&
+                              !isSixCompact &&
+                              cfg.layoutMode !== 'one_detailed' &&
+                              cfg.layoutMode !== 'two_stacked'
+                                ? 'flex-col items-stretch'
+                                : showPhotoBrandPill && showPhotoDiscount
+                                ? 'items-center justify-between'
+                                : showPhotoDiscount
+                                ? 'items-center justify-end'
+                                : 'items-center justify-center'
+                            }`}
                           >
-                            {p.brand}
-                          </span>
+                            {showPhotoBrandPill && (
+                              <span
+                                className={`py-0.5 px-1.5 rounded bg-white text-[9px] font-extrabold uppercase border border-slate-200 whitespace-nowrap truncate min-w-0 text-center ${
+                                  showPhotoDiscount &&
+                                  (isSixCompact ||
+                                    cfg.layoutMode === 'one_detailed' ||
+                                    cfg.layoutMode === 'two_stacked')
+                                    ? 'max-w-[65%]'
+                                    : 'w-full'
+                                }`}
+                                style={{ color: pal.accent }}
+                                title={p.brand}
+                              >
+                                {p.brand}
+                              </span>
+                            )}
+                            {showPhotoDiscount && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold whitespace-nowrap shrink-0 text-center ${
+                                  showPhotoBrandPill &&
+                                  !isSixCompact &&
+                                  cfg.layoutMode !== 'one_detailed' &&
+                                  cfg.layoutMode !== 'two_stacked'
+                                    ? 'self-end'
+                                    : ''
+                                }`}
+                                style={{ backgroundColor: pal.highlight, color: pal.highlightText }}
+                              >
+                                -{discountPct}%{isSixCompact ? '' : ' OFF'}
+                              </span>
+                            )}
+                          </div>
                         )}
                         <img
                           src={imageSource(p)}
                           alt={p.name}
                           referrerPolicy="no-referrer"
                           className={`${
-                            isCompact ? 'h-20' : 'h-28'
+                            isSixCompact ? 'h-16' : isCompact ? 'h-20' : 'h-28'
                           } w-full object-contain my-1.5 mix-blend-multiply`}
                         />
                         {stockBadge && (
                           <span
-                            className="w-full text-center py-0.5 px-1.5 rounded text-[9px] font-extrabold"
+                            className="w-full text-center py-0.5 px-1.5 rounded text-[9px] font-extrabold whitespace-nowrap truncate"
                             style={{ backgroundColor: pal.badgeBg, color: pal.badgeText }}
                           >
                             {stockBadge}
@@ -524,7 +598,7 @@ export function PdfPreview({
                       <div className="space-y-1.5 min-w-0">
                         {cfg.showBrandBadge && cfg.brandBadgeStyle === 'text_header' && (
                           <div
-                            className="text-[10px] font-extrabold uppercase"
+                            className="text-[10px] font-extrabold uppercase whitespace-nowrap truncate"
                             style={{ color: pal.accent }}
                           >
                             {p.brand}
@@ -532,7 +606,9 @@ export function PdfPreview({
                         )}
                         <h4
                           className={`font-extrabold leading-snug break-words ${
-                            cfg.fontScale === 'extra_large'
+                            isSixCompact
+                              ? 'text-[10.5px]'
+                              : cfg.fontScale === 'extra_large'
                               ? 'text-sm'
                               : cfg.fontScale === 'large'
                               ? 'text-xs'
@@ -544,7 +620,9 @@ export function PdfPreview({
                         </h4>
                         {cfg.showDescription && resolvedPdfCard.description && (
                           <p
-                            className="leading-snug break-words whitespace-normal"
+                            className={`leading-snug break-words whitespace-normal ${
+                              isSixCompact ? 'line-clamp-2' : ''
+                            }`}
                             style={{
                               color: pal.muted,
                               fontSize: specMetrics.visibleSpecs.length >= 4 ? '9.2px' : '10px',
@@ -578,16 +656,20 @@ export function PdfPreview({
                       </div>
                     </div>
 
-                    <div className="mt-2.5 pt-2.5 border-t border-slate-200 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between gap-2">
+                    <div
+                      className={`${
+                        isSixCompact ? 'mt-2 pt-2' : 'mt-2.5 pt-2.5'
+                      } border-t border-slate-200 flex flex-col gap-1.5 min-w-0`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
                         {cfg.showSku && cfg.skuPlacement !== 'variants_only' ? (
-                          <span className="text-[10px] font-mono font-semibold text-slate-500">
+                          <span className="text-[9.5px] font-mono font-semibold text-slate-500 truncate min-w-0">
                             SKU: {p.sku}
                           </span>
                         ) : (
                           <span />
                         )}
-                        <div className="flex items-center gap-2.5">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
                             onClick={() => onEditProduct(p)}
@@ -607,32 +689,45 @@ export function PdfPreview({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2">
+                      <div
+                        className={
+                          isSixCompact
+                            ? 'flex flex-col gap-1.5 min-w-0'
+                            : 'flex flex-wrap items-center justify-between gap-2 min-w-0'
+                        }
+                      >
                         {cfg.showPrices && (
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                             <span
-                              className="px-2.5 py-1 rounded-md font-mono tabular-nums font-extrabold text-xs whitespace-nowrap border"
+                              className={`rounded-md font-mono tabular-nums font-extrabold whitespace-nowrap border ${
+                                isSixCompact ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs'
+                              }`}
                               style={{
                                 backgroundColor: pal.rowAlt,
                                 color: pal.accent,
                                 borderColor: pal.accent,
                               }}
                             >
-                              {money(p.price, cur)}
+                              {fmtPrice(p.price)}
                             </span>
                             {cfg.showComparePrice &&
                               p.compareAtPrice &&
                               p.compareAtPrice > p.price && (
                                 <del className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
-                                  {money(p.compareAtPrice, cur)}
+                                  {fmtPrice(p.compareAtPrice)}
                                 </del>
                               )}
                           </div>
                         )}
                         {cfg.showCardActionButton && (
                           <span
-                            className="px-2.5 py-1 rounded-md text-[9.5px] font-extrabold text-white ml-auto whitespace-nowrap"
+                            className={`rounded-md font-extrabold text-white whitespace-nowrap truncate ${
+                              isSixCompact
+                                ? 'w-full text-center px-2 py-1 text-[9px]'
+                                : 'px-2.5 py-1 text-[9.5px] ml-auto'
+                            }`}
                             style={{ backgroundColor: pal.accent }}
+                            title={cfg.cardActionText || 'VER EN TIENDA >'}
                           >
                             {cfg.cardActionText || 'VER EN TIENDA >'}
                           </span>
@@ -660,7 +755,7 @@ export function PdfPreview({
                                 {cfg.showStockCount && cfg.showVariantStock
                                   ? `Stock: ${v.stock} · `
                                   : ''}
-                                {cfg.showPrices ? money(v.price, cur) : ''}
+                                {cfg.showPrices ? fmtPrice(v.price) : ''}
                               </span>
                             </div>
                           ))}
@@ -674,10 +769,10 @@ export function PdfPreview({
 
             {cfg.showPageFooter && (
               <div
-                className="px-5 py-2 flex items-center justify-between text-[10px] text-white"
+                className="px-5 py-2 flex items-center justify-between gap-2 text-[10px] text-white"
                 style={{ backgroundColor: pal.headerBg }}
               >
-                <span>
+                <span className="shrink-0">
                   {cfg.showFooterWhatsapp && activePhones.length > 0
                     ? activePhones
                         .slice(0, 2)
@@ -685,8 +780,8 @@ export function PdfPreview({
                         .join(' · ')
                     : ''}
                 </span>
-                <span className="text-slate-300 truncate">{cfg.footerCenterText}</span>
-                <span style={{ color: pal.highlight }} className="font-bold">
+                <span className="text-slate-300 truncate">{footerCenterText}</span>
+                <span style={{ color: pal.highlight }} className="font-bold shrink-0">
                   {cfg.showFooterWeb ? cfg.coverWebsite : ''}{' '}
                   {cfg.showFooterPageNumbers
                     ? `· Pág. ${String(safePageIndex + 2).padStart(2, '0')}`
@@ -909,6 +1004,13 @@ export function PdfPreview({
               const stockBadge = formatStockBadgeText(totalStock, cfg);
               const isVertical =
                 cfg.imageFormat === 'story_vertical' || cfg.imageFormat === 'square_post';
+              const discountPct =
+                cfg.showPrices &&
+                cfg.showDiscountBadge &&
+                p.compareAtPrice &&
+                p.compareAtPrice > p.price
+                  ? Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)
+                  : 0;
 
               return (
                 <div className="p-4 sm:p-5">
@@ -921,16 +1023,30 @@ export function PdfPreview({
                     <div
                       className={`${
                         isVertical ? '' : 'md:col-span-5'
-                      } rounded-xl p-3 flex flex-col items-center justify-between border`}
+                      } rounded-xl p-3 flex flex-col items-center justify-between border relative`}
                       style={{ backgroundColor: pal.photoBg, borderColor: '#E2E8F0' }}
                     >
-                      {cfg.showBrandBadge && (
-                        <span
-                          className="self-start px-2.5 py-0.5 rounded bg-white text-[10px] font-extrabold uppercase border border-slate-200"
-                          style={{ color: pal.accent }}
-                        >
-                          {p.brand}
-                        </span>
+                      {(cfg.showBrandBadge || discountPct >= 5) && (
+                        <div className="w-full flex items-center justify-between gap-1.5">
+                          {cfg.showBrandBadge ? (
+                            <span
+                              className="px-2.5 py-0.5 rounded bg-white text-[10px] font-extrabold uppercase border border-slate-200 whitespace-nowrap truncate"
+                              style={{ color: pal.accent }}
+                            >
+                              {p.brand}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          {discountPct >= 5 && (
+                            <span
+                              className="px-2 py-0.5 rounded text-[10px] font-extrabold whitespace-nowrap shrink-0"
+                              style={{ backgroundColor: pal.highlight, color: pal.highlightText }}
+                            >
+                              -{discountPct}% OFF
+                            </span>
+                          )}
+                        </div>
                       )}
                       <img
                         src={imageSource(p)}
@@ -978,14 +1094,18 @@ export function PdfPreview({
                             {specMetrics.visibleSpecs.map((f) => (
                               <div
                                 key={f.label}
-                                className="px-2.5 py-1.5 rounded-lg font-semibold break-words"
+                                className={`rounded-lg font-semibold break-words ${
+                                  cfg.specsStyle === 'boxed_rows' ? 'px-2.5 py-1.5' : 'px-0 py-0.5'
+                                }`}
                                 style={{
-                                  backgroundColor: pal.photoBg,
+                                  backgroundColor:
+                                    cfg.specsStyle === 'boxed_rows' ? pal.photoBg : 'transparent',
                                   color: pal.ink,
                                   fontSize: `${specMetrics.fontSizePx}px`,
                                   lineHeight: specMetrics.lineHeight,
                                 }}
                               >
+                                {cfg.specsStyle === 'clean_inline' ? '• ' : ''}
                                 <span className="font-extrabold">{f.label}:</span> {f.value}
                               </div>
                             ))}
@@ -994,23 +1114,32 @@ export function PdfPreview({
                       </div>
 
                       {cfg.showPrices && (
-                        <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-3">
-                          <div
-                            className="px-4 py-2 rounded-xl border"
-                            style={{ backgroundColor: pal.rowAlt, borderColor: pal.accent }}
-                          >
-                            <span
-                              className="block text-[9px] font-extrabold uppercase"
-                              style={{ color: pal.muted }}
+                        <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5">
+                            <div
+                              className="px-4 py-2 rounded-xl border"
+                              style={{ backgroundColor: pal.rowAlt, borderColor: pal.accent }}
                             >
-                              PRECIO OFICIAL
-                            </span>
-                            <span
-                              className="text-lg font-black font-mono tabular-nums"
-                              style={{ color: pal.accent }}
-                            >
-                              {money(p.price, cur)}
-                            </span>
+                              <span
+                                className="block text-[9px] font-extrabold uppercase"
+                                style={{ color: pal.muted }}
+                              >
+                                PRECIO OFICIAL
+                              </span>
+                              <span
+                                className="text-lg font-black font-mono tabular-nums"
+                                style={{ color: pal.accent }}
+                              >
+                                {fmtPrice(p.price)}
+                              </span>
+                            </div>
+                            {cfg.showComparePrice &&
+                              p.compareAtPrice &&
+                              p.compareAtPrice > p.price && (
+                                <del className="text-xs text-slate-400 font-mono whitespace-nowrap">
+                                  {fmtPrice(p.compareAtPrice)}
+                                </del>
+                              )}
                           </div>
                           {activeImageCard.variants.length > 1 && (
                             <div className="text-[11px] font-semibold text-slate-600">
@@ -1042,6 +1171,13 @@ export function PdfPreview({
                 });
                 const totalStock = card.variants.reduce((a, b) => a + b.stock, 0);
                 const stockBadge = formatStockBadgeText(totalStock, cfg);
+                const discountPct =
+                  cfg.showPrices &&
+                  cfg.showDiscountBadge &&
+                  p.compareAtPrice &&
+                  p.compareAtPrice > p.price
+                    ? Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)
+                    : 0;
 
                 return (
                   <div
@@ -1051,16 +1187,38 @@ export function PdfPreview({
                   >
                     <div className="grid grid-cols-[38%_1fr] gap-2.5 items-start">
                       <div
-                        className="rounded-lg p-2 flex flex-col items-center justify-between border"
+                        className="rounded-lg p-2 flex flex-col items-center justify-between border relative"
                         style={{ backgroundColor: pal.photoBg, borderColor: '#E2E8F0' }}
                       >
-                        {cfg.showBrandBadge && (
-                          <span
-                            className="w-full text-center py-0.5 px-1.5 rounded bg-white text-[8.5px] font-extrabold uppercase border border-slate-200 truncate"
-                            style={{ color: pal.accent }}
+                        {(cfg.showBrandBadge || discountPct >= 5) && (
+                          <div
+                            className={`w-full flex items-center gap-1 min-w-0 ${
+                              cfg.showBrandBadge && discountPct >= 5
+                                ? 'justify-between'
+                                : discountPct >= 5
+                                ? 'justify-end'
+                                : 'justify-center'
+                            }`}
                           >
-                            {p.brand}
-                          </span>
+                            {cfg.showBrandBadge && (
+                              <span
+                                className={`py-0.5 px-1.5 rounded bg-white text-[8.5px] font-extrabold uppercase border border-slate-200 whitespace-nowrap truncate min-w-0 ${
+                                  discountPct >= 5 ? 'max-w-[60%]' : 'w-full text-center'
+                                }`}
+                                style={{ color: pal.accent }}
+                              >
+                                {p.brand}
+                              </span>
+                            )}
+                            {discountPct >= 5 && (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[8.5px] font-extrabold whitespace-nowrap shrink-0"
+                                style={{ backgroundColor: pal.highlight, color: pal.highlightText }}
+                              >
+                                -{discountPct}%
+                              </span>
+                            )}
+                          </div>
                         )}
                         <img
                           src={imageSource(p)}
@@ -1070,7 +1228,7 @@ export function PdfPreview({
                         />
                         {stockBadge && (
                           <span
-                            className="w-full text-center py-0.5 px-1 rounded text-[8.5px] font-extrabold"
+                            className="w-full text-center py-0.5 px-1 rounded text-[8.5px] font-extrabold whitespace-nowrap truncate"
                             style={{ backgroundColor: pal.badgeBg, color: pal.badgeText }}
                           >
                             {stockBadge}
@@ -1103,12 +1261,16 @@ export function PdfPreview({
                             {compactContent.specs.map((f) => (
                               <div
                                 key={f.label}
-                                className="px-2 py-0.5 rounded text-[9.5px] font-semibold break-words"
+                                className={`rounded text-[9.5px] font-semibold break-words ${
+                                  cfg.specsStyle === 'boxed_rows' ? 'px-2 py-0.5' : 'px-0 py-0.5'
+                                }`}
                                 style={{
-                                  backgroundColor: pal.photoBg,
+                                  backgroundColor:
+                                    cfg.specsStyle === 'boxed_rows' ? pal.photoBg : 'transparent',
                                   color: pal.ink,
                                 }}
                               >
+                                {cfg.specsStyle === 'clean_inline' ? '• ' : ''}
                                 <span className="font-extrabold">{f.label}:</span> {f.value}
                               </div>
                             ))}
@@ -1118,17 +1280,26 @@ export function PdfPreview({
                     </div>
 
                     {cfg.showPrices && (
-                      <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
-                        <span
-                          className="px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold border"
-                          style={{
-                            backgroundColor: pal.rowAlt,
-                            color: pal.accent,
-                            borderColor: pal.accent,
-                          }}
-                        >
-                          {money(p.price, cur)}
-                        </span>
+                      <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="px-2.5 py-1 rounded-md font-mono tabular-nums text-xs font-extrabold border whitespace-nowrap"
+                            style={{
+                              backgroundColor: pal.rowAlt,
+                              color: pal.accent,
+                              borderColor: pal.accent,
+                            }}
+                          >
+                            {fmtPrice(p.price)}
+                          </span>
+                          {cfg.showComparePrice &&
+                            p.compareAtPrice &&
+                            p.compareAtPrice > p.price && (
+                              <del className="text-[10px] text-slate-400 font-mono whitespace-nowrap">
+                                {fmtPrice(p.compareAtPrice)}
+                              </del>
+                            )}
+                        </div>
                         {card.variants.length > 1 && (
                           <span className="text-[10px] font-semibold text-slate-500">
                             {card.variants.length} variantes

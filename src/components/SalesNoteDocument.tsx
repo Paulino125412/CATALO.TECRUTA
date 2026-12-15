@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   type SaleNoteDocumentData,
+  computeIgvBreakdown,
   computeItemTotals,
   computeNoteTotals,
   computePaymentReconciliation,
@@ -23,6 +24,7 @@ export function SalesNoteDocument({ note, id }: Props) {
     note.autoSyncSinglePayment
   );
   const reconciliation = computePaymentReconciliation(totals.grandTotal, totals.totalPaid);
+  const igv = note.showIgvBreakdown ? computeIgvBreakdown(totals.grandTotal) : null;
 
   const contactBits = [
     note.company.email.trim().toUpperCase(),
@@ -80,8 +82,8 @@ export function SalesNoteDocument({ note, id }: Props) {
         </div>
 
         {/* 2. CLASSIC 2-COLUMN CLIENT & RECEIPT METADATA */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-x-6 gap-y-1.5 text-[10.5px]">
-          <div className="sm:col-span-7 space-y-1">
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-x-5 gap-y-1.5 text-[10.5px]">
+          <div className="sm:col-span-6 space-y-1">
             <div className="grid grid-cols-12 gap-2">
               <span className="col-span-4 text-neutral-600 font-medium">Cliente:</span>
               <span
@@ -134,23 +136,32 @@ export function SalesNoteDocument({ note, id }: Props) {
             </div>
           </div>
 
-          <div className="sm:col-span-5 space-y-1">
-            <div className="grid grid-cols-12 gap-2">
-              <span className="col-span-6 text-neutral-600 font-medium">Fecha de emisión:</span>
-              <span className="col-span-6 text-black font-mono tabular-nums text-right sm:text-left">
+          <div className="sm:col-span-6 space-y-1">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-neutral-600 font-medium whitespace-nowrap shrink-0">
+                Fecha de emisión:
+              </span>
+              <span
+                data-testid="sales-note-issue-datetime"
+                className="text-black font-mono tabular-nums whitespace-nowrap text-right"
+              >
                 {note.issueDateTime}
               </span>
             </div>
-            <div className="grid grid-cols-12 gap-2">
-              <span className="col-span-6 text-neutral-600 font-medium">Fecha Vencimiento:</span>
-              <span className="col-span-6 text-black font-mono tabular-nums text-right sm:text-left">
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-neutral-600 font-medium whitespace-nowrap shrink-0">
+                Fecha Vencimiento:
+              </span>
+              <span className="text-black font-mono tabular-nums whitespace-nowrap text-right">
                 {note.dueDate}
               </span>
             </div>
             {note.seller.trim() && (
-              <div className="grid grid-cols-12 gap-2">
-                <span className="col-span-6 text-neutral-600 font-medium">Vendedor:</span>
-                <span className="col-span-6 text-black font-medium break-words text-right sm:text-left">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-neutral-600 font-medium whitespace-nowrap shrink-0">
+                  Vendedor:
+                </span>
+                <span className="text-black font-medium break-words text-right">
                   {note.seller.trim()}
                 </span>
               </div>
@@ -158,15 +169,14 @@ export function SalesNoteDocument({ note, id }: Props) {
           </div>
         </div>
 
-        {/* 3. IMPROVED CLASSIC 9-COLUMN TABLE (Pure Black & White, Fixed Grid) */}
+        {/* 3. IMPROVED CLASSIC 8-COLUMN TABLE (Pure Black & White, Fixed Grid without redundant MODELO) */}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[520px] table-fixed border-collapse text-[9.5px]">
             <colgroup>
-              <col className="w-[14%]" />
+              <col className="w-[17%]" />
               <col className="w-[6%]" />
               <col className="w-[6%]" />
-              <col className="w-[25%]" />
-              <col className="w-[12%]" />
+              <col className="w-[34%]" />
               <col className="w-[10%]" />
               <col className="w-[9%]" />
               <col className="w-[8%]" />
@@ -178,7 +188,6 @@ export function SalesNoteDocument({ note, id }: Props) {
                 <th className="py-2 px-0.5 text-center font-extrabold uppercase">CANT.</th>
                 <th className="py-2 px-0.5 text-center font-extrabold uppercase">UND.</th>
                 <th className="py-2 px-1 text-left font-extrabold uppercase">DESCRIPCIÓN</th>
-                <th className="py-2 px-1 text-left font-extrabold uppercase">MODELO</th>
                 <th className="py-2 px-1 text-left font-extrabold uppercase">MARCA</th>
                 <th className="py-2 px-1 text-right font-extrabold uppercase">P.UNIT</th>
                 <th className="py-2 px-1 text-right font-extrabold uppercase">DTO.</th>
@@ -188,7 +197,7 @@ export function SalesNoteDocument({ note, id }: Props) {
             <tbody className="divide-y divide-dashed divide-neutral-300 border-b-[1.5px] border-black">
               {note.items.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-9 px-4 text-center text-neutral-400 text-[10.5px]">
+                  <td colSpan={8} className="py-9 px-4 text-center text-neutral-400 text-[10.5px]">
                     Agrega productos desde el buscador izquierdo para generar tu Nota de Venta.
                   </td>
                 </tr>
@@ -208,9 +217,6 @@ export function SalesNoteDocument({ note, id }: Props) {
                       </td>
                       <td className="py-2 px-1 uppercase text-black font-semibold leading-tight break-words">
                         {item.description || 'PRODUCTO'}
-                      </td>
-                      <td className="py-2 px-1 font-mono text-[8.5px] uppercase text-neutral-700 break-all leading-tight">
-                        {item.model || '-'}
                       </td>
                       <td className="py-2 px-1 uppercase text-neutral-800 break-words leading-tight">
                         {item.brand || '-'}
@@ -290,20 +296,44 @@ export function SalesNoteDocument({ note, id }: Props) {
           </div>
 
           <div className="sm:col-span-5 space-y-1.5 text-[10.5px]">
-            {totals.totalDiscount > 0 && (
+            {(totals.totalDiscount > 0 || igv) && (
               <div className="space-y-1 px-1 pb-1">
-                <div className="flex items-center justify-between text-neutral-700">
-                  <span>Subtotal:</span>
-                  <span className="font-mono tabular-nums font-semibold text-black">
-                    S/ {formatAmount(totals.subtotalGross)}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-neutral-900 font-semibold">
-                  <span>Descuento total:</span>
-                  <span className="font-mono tabular-nums font-bold text-black">
-                    - S/ {formatAmount(totals.totalDiscount)}
-                  </span>
-                </div>
+                {totals.totalDiscount > 0 && (
+                  <>
+                    <div className="flex items-center justify-between text-neutral-700">
+                      <span>Subtotal:</span>
+                      <span className="font-mono tabular-nums font-semibold text-black">
+                        S/ {formatAmount(totals.subtotalGross)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-neutral-900 font-semibold">
+                      <span>Descuento total:</span>
+                      <span className="font-mono tabular-nums font-bold text-black">
+                        - S/ {formatAmount(totals.totalDiscount)}
+                      </span>
+                    </div>
+                  </>
+                )}
+                {igv && (
+                  <>
+                    <div
+                      className={`flex items-center justify-between text-neutral-700 ${
+                        totals.totalDiscount > 0 ? 'pt-1 border-t border-dashed border-neutral-300' : ''
+                      }`}
+                    >
+                      <span>Op. Gravada:</span>
+                      <span className="font-mono tabular-nums font-semibold text-black">
+                        S/ {formatAmount(igv.taxableBase)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-neutral-700">
+                      <span>IGV (18%):</span>
+                      <span className="font-mono tabular-nums font-semibold text-black">
+                        S/ {formatAmount(igv.igvAmount)}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             )}
             <div className="border-[1.5px] border-black rounded-sm px-3 py-2 bg-neutral-100/80 flex items-center justify-between gap-2">

@@ -19,6 +19,7 @@ import {
   X,
   ArrowRight,
   SlidersHorizontal,
+  Building2,
 } from 'lucide-react';
 import {
   type Catalog,
@@ -29,14 +30,13 @@ import {
   type PdfLayoutMode,
   type PdfFontScale,
   type PdfCoverStyle,
-  type PdfStockDisplayMode,
   type PdfScopeMode,
   type ImageCardFormat,
   defaultPdfDesign,
   defaultClosingSteps,
   cardsFor,
   sections,
-  money,
+  formatCatalogPrice,
   norm,
   imageSource,
   validWhatsapps,
@@ -50,6 +50,7 @@ import {
 } from '../lib/catalog';
 import { PDF_PALETTES } from '../lib/pdf';
 import { PdfPreview, type WorkFormatMode, type PreviewTab } from './PdfPreview';
+import { VisibleDataControls } from './VisibleDataControls';
 
 type PdfConfigTab = 'pages_data' | 'cover' | 'closing_whatsapp';
 
@@ -62,7 +63,7 @@ type Props = {
   onDownloadImage: (cardsOverride?: Card | Card[]) => void;
   onUpdatePdfDesign: (partial: Partial<PdfDesignSettings>) => void;
   onEditProduct: (p: Product) => void;
-  onUpdateWhatsapps: (whatsapps: string[]) => void;
+  onOpenCompanySettings: () => void;
   onOpenCatalog: () => void;
 };
 
@@ -75,15 +76,13 @@ export function PdfStudio({
   onDownloadImage,
   onUpdatePdfDesign,
   onEditProduct,
-  onUpdateWhatsapps,
+  onOpenCompanySettings,
   onOpenCatalog,
 }: Props) {
   const [workMode, setWorkMode] = useState<WorkFormatMode>('pdf');
   const [pdfTab, setPdfTab] = useState<PdfConfigTab>('pages_data');
   const [previewTab, setPreviewTab] = useState<PreviewTab>('cover');
   const [previewPageIndex, setPreviewPageIndex] = useState(0);
-  const [editingWhatsapps, setEditingWhatsapps] = useState(false);
-  const [whatsappDraft, setWhatsappDraft] = useState('');
 
   // Scoped search filters
   const [configSearch, setConfigSearch] = useState('');
@@ -124,6 +123,11 @@ export function PdfStudio({
   const filteredCards = useMemo(
     () => filterCardsByScope(allCards, cfg),
     [allCards, cfg]
+  );
+
+  const scopedSkusCount = useMemo(
+    () => filteredCards.reduce((sum, card) => sum + card.variants.length, 0),
+    [filteredCards]
   );
 
   const effectiveCopy = useMemo(
@@ -428,31 +432,35 @@ export function PdfStudio({
       {/* ==================== BARRA ÚNICA DE MODO, PALETA Y EXPORTACIÓN ==================== */}
       <section
         aria-label="Modo de exportación, paleta y descarga"
-        className="bg-white border border-slate-200 rounded-xl p-3.5 sm:px-5 sm:py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+        className="bg-white border border-slate-200/85 rounded-2xl p-3.5 sm:px-5 sm:py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
       >
         {/* 1. Selector de Formato Único (solo botones semánticos) */}
-        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
+        <div className="flex flex-wrap items-center gap-3.5 w-full lg:w-auto">
           <div
             role="tablist"
             aria-label="Formato de exportación"
-            className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex p-1 bg-slate-100 rounded-lg gap-1 sm:gap-0"
+            className="grid grid-cols-2 w-full sm:w-auto sm:inline-flex p-1 bg-slate-100/90 rounded-xl gap-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={workMode === 'pdf'}
               onClick={() => switchWorkMode('pdf')}
-              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-extrabold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 workMode === 'pdf'
-                  ? 'bg-slate-900 text-white'
+                  ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5 shrink-0" />
+              <BookOpen
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  workMode === 'pdf' ? 'text-[#0752CE]' : 'text-slate-400'
+                }`}
+              />
               <span>Catálogo PDF</span>
               <span
-                className={`font-mono tabular-nums text-[11px] ${
-                  workMode === 'pdf' ? 'text-[#FFD02C]' : 'text-slate-400'
+                className={`font-mono tabular-nums text-[11px] font-semibold ${
+                  workMode === 'pdf' ? 'text-[#0752CE]' : 'text-slate-400'
                 }`}
               >
                 {filteredCards.length}
@@ -464,18 +472,22 @@ export function PdfStudio({
               role="tab"
               aria-selected={workMode === 'image'}
               onClick={() => switchWorkMode('image')}
-              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-2 text-xs font-extrabold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 workMode === 'image'
-                  ? 'bg-emerald-700 text-white'
+                  ? 'bg-white text-emerald-700 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+              <ImageIcon
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  workMode === 'image' ? 'text-emerald-600' : 'text-slate-400'
+                }`}
+              />
               <span className="sm:hidden">PNG (1–4)</span>
               <span className="hidden sm:inline">Imagen PNG (1–4)</span>
               <span
-                className={`font-mono tabular-nums text-[11px] ${
-                  workMode === 'image' ? 'text-emerald-200' : 'text-slate-400'
+                className={`font-mono tabular-nums text-[11px] font-semibold ${
+                  workMode === 'image' ? 'text-emerald-600' : 'text-slate-400'
                 }`}
               >
                 {activeImageCards.length}/4
@@ -483,8 +495,8 @@ export function PdfStudio({
             </button>
           </div>
 
-          <div className="hidden sm:block text-xs text-slate-600 min-w-0">
-            <span className="font-bold text-slate-900 truncate block">
+          <div className="hidden sm:block text-xs text-slate-500 min-w-0 pl-0.5">
+            <span className="font-semibold text-slate-900 truncate block leading-snug">
               {workMode === 'pdf'
                 ? `${effectiveCopy.line1} ${effectiveCopy.line2}`
                 : activeImageCards.length === 1
@@ -493,7 +505,7 @@ export function PdfStudio({
             </span>
             <span className="text-[11px] text-slate-500 font-mono tabular-nums">
               {workMode === 'pdf'
-                ? `${filteredCards.length} fichas · ${totalProductPages} págs. de productos`
+                ? `${filteredCards.length} fichas · ${scopedSkusCount} SKUs en stock · ${totalProductPages} págs.`
                 : isMultiProductImage
                 ? 'Descripción compacta automática'
                 : 'Descripción 100% completa'}
@@ -502,12 +514,12 @@ export function PdfStudio({
         </div>
 
         {/* 2. Paleta de Colores (Único lugar) + Botón Único de Descarga */}
-        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2.5">
           <div
-            className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-lg"
+            className="flex items-center gap-1.5 bg-slate-50/90 border border-slate-200/80 px-2.5 h-9 rounded-xl"
             title="Paleta de color para PDF e Imagen PNG"
           >
-            <Palette className="w-3.5 h-3.5 text-slate-500 mr-0.5 shrink-0" />
+            <Palette className="w-3.5 h-3.5 text-slate-400 mr-0.5 shrink-0" />
             {themeOrder.map((themeKey) => {
               const pItem = PDF_PALETTES[themeKey];
               const active = cfg.theme === themeKey;
@@ -518,9 +530,9 @@ export function PdfStudio({
                   onClick={() => onUpdatePdfDesign({ theme: themeKey })}
                   title={pItem.name}
                   aria-label={`Color: ${pItem.name}`}
-                  className={`w-5 h-5 rounded-full border transition-transform ${
+                  className={`w-5 h-5 rounded-full border transition-all ${
                     active
-                      ? 'scale-110 ring-2 ring-[#0752CE] border-white'
+                      ? 'scale-110 ring-2 ring-[#0752CE] ring-offset-1 border-white'
                       : 'border-black/15 opacity-75 hover:opacity-100'
                   }`}
                   style={{ backgroundColor: pItem.coverPrimary }}
@@ -534,7 +546,7 @@ export function PdfStudio({
               type="button"
               onClick={onDownloadPdf}
               disabled={downloading || filteredCards.length === 0}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-slate-950 bg-[#FFD02C] hover:bg-[#FACC15] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 sm:px-5 text-xs sm:text-[13px] font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] disabled:opacity-50 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <Download className="w-4 h-4" />
               <span>
@@ -548,7 +560,7 @@ export function PdfStudio({
               type="button"
               onClick={() => onDownloadImage(activeImageCards)}
               disabled={downloadingImage || activeImageCards.length === 0}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 sm:px-5 text-xs sm:text-[13px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
               <ImageIcon className="w-4 h-4" />
               <span>
@@ -567,14 +579,19 @@ export function PdfStudio({
         <div className="lg:col-span-5 space-y-4">
           {/* ==================== MODO IMAGEN PNG (1 A 4 PRODUCTOS) ==================== */}
           {workMode === 'image' && (
-            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
+            <div className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] divide-y divide-slate-100">
               {/* Paso 1: Cantidad y Tamaño */}
               <div className="p-4 sm:p-5 space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-                    1. Cantidad y Tamaño de Imagen
-                  </span>
-                  <span className="text-[11px] font-semibold text-slate-500">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <span className="text-[13px] font-semibold text-slate-900">
+                      Cantidad y tamaño de imagen
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500">
                     {isMultiProductImage ? 'Desc. compacta' : 'Desc. 100% completa'}
                   </span>
                 </div>
@@ -592,16 +609,16 @@ export function PdfStudio({
                         key={btn.count}
                         type="button"
                         onClick={() => setImageProductCountPreset(btn.count)}
-                        className={`p-2 rounded-lg border text-left transition-colors ${
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
                           active
-                            ? 'bg-emerald-700 text-white border-emerald-700'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-emerald-300'
+                            ? 'bg-emerald-50/90 text-emerald-900 border-emerald-500/50 ring-1 ring-emerald-500/15'
+                            : 'bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/70'
                         }`}
                       >
-                        <div className="text-xs font-extrabold">{btn.title}</div>
+                        <div className="text-xs font-semibold">{btn.title}</div>
                         <div
-                          className={`text-[10px] ${
-                            active ? 'text-emerald-100' : 'text-slate-500'
+                          className={`text-[10px] mt-0.5 ${
+                            active ? 'text-emerald-700 font-medium' : 'text-slate-500'
                           }`}
                         >
                           {btn.sub}
@@ -625,16 +642,16 @@ export function PdfStudio({
                         onClick={() =>
                           onUpdatePdfDesign({ imageFormat: fmt.id as ImageCardFormat })
                         }
-                        className={`p-2 rounded-lg border text-center transition-colors ${
+                        className={`p-2 rounded-xl border text-center transition-all ${
                           active
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                            ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/45 ring-1 ring-[#0752CE]/15'
+                            : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50/70'
                         }`}
                       >
-                        <div className="text-[11px] font-extrabold">{fmt.label}</div>
+                        <div className="text-[11px] font-semibold">{fmt.label}</div>
                         <div
-                          className={`text-[10px] font-mono ${
-                            active ? 'text-slate-300' : 'text-slate-400'
+                          className={`text-[10px] font-mono tabular-nums ${
+                            active ? 'text-[#0752CE]/80' : 'text-slate-400'
                           }`}
                         >
                           {fmt.sub}
@@ -645,51 +662,32 @@ export function PdfStudio({
                 </div>
               </div>
 
-              {/* Paso 2: Datos visibles en la imagen (misma configuración global, accesible directo aquí) */}
-              <div className="p-4 sm:p-5 space-y-2.5">
-                <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700 block">
-                  2. Datos visibles en la imagen
-                </span>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  {[
-                    { key: 'showPrices' as const, label: 'Precio' },
-                    { key: 'showStockCount' as const, label: 'Stock' },
-                    { key: 'showSku' as const, label: 'SKU' },
-                    { key: 'showDescription' as const, label: 'Descripción' },
-                    { key: 'showSpecs' as const, label: 'Especificaciones' },
-                    { key: 'showBrandBadge' as const, label: 'Marca' },
-                  ].map((item) => {
-                    const active = cfg[item.key];
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => onUpdatePdfDesign({ [item.key]: !active })}
-                        className={`px-2.5 py-1.5 rounded-lg border font-bold transition-colors ${
-                          active
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : 'bg-white text-slate-500 border-slate-200 hover:text-slate-800'
-                        }`}
-                      >
-                        {active ? '✓ ' : ''}
-                        {item.label}
-                      </button>
-                    );
-                  })}
-                </div>
+              {/* Paso 2: Datos visibles compartidos con Catálogo PDF */}
+              <div className="p-4 sm:p-5">
+                <VisibleDataControls
+                  cfg={cfg}
+                  onUpdatePdfDesign={onUpdatePdfDesign}
+                  mode="image"
+                  heading="2. Datos visibles en cada ficha"
+                />
               </div>
 
               {/* Paso 3: Productos elegidos + Buscador para sumar/reemplazar */}
               <div className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                    3. Productos en tu imagen ({activeImageCards.length}/4)
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <span className="text-[13px] font-semibold text-slate-900">
+                      Productos en tu imagen ({activeImageCards.length}/4)
+                    </span>
+                  </div>
                   {activeImageCards.length > 1 && (
                     <button
                       type="button"
                       onClick={() => setImageProductCountPreset(1)}
-                      className="text-[11px] font-bold text-emerald-700 hover:underline"
+                      className="text-[11px] font-semibold text-emerald-700 hover:underline"
                     >
                       Dejar solo 1
                     </button>
@@ -703,7 +701,7 @@ export function PdfStudio({
                     return (
                       <div
                         key={ic.id}
-                        className="p-2 rounded-lg bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2 text-xs"
+                        className="p-2 rounded-xl bg-emerald-50/55 border border-emerald-200/80 flex items-center justify-between gap-2 text-xs"
                       >
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <span className="w-5 h-5 rounded-full bg-emerald-700 text-white font-mono text-[10px] font-extrabold flex items-center justify-center shrink-0">
@@ -718,7 +716,7 @@ export function PdfStudio({
                           <div className="min-w-0 flex-1">
                             <div className="font-bold text-slate-900 truncate">{ic.title}</div>
                             <div className="text-[10px] text-slate-500 font-mono">
-                              {p0.brand} · {money(p0.price, cur)}
+                              {p0.brand} · {formatCatalogPrice(p0.price, cfg)}
                             </div>
                           </div>
                         </div>
@@ -801,7 +799,7 @@ export function PdfStudio({
                           <div className="min-w-0 flex-1">
                             <div className="font-bold text-slate-900 truncate">{card.title}</div>
                             <div className="text-[10px] text-slate-500 font-mono">
-                              {p0.brand} · {money(p0.price, cur)}
+                              {p0.brand} · {formatCatalogPrice(p0.price, cfg)}
                             </div>
                           </div>
                         </div>
@@ -838,13 +836,18 @@ export function PdfStudio({
           {workMode === 'pdf' && (
             <>
               {/* BLOQUE 1: QUÉ PRODUCTOS EXPORTAR */}
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+              <div className="bg-white border border-slate-200/85 rounded-2xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#0752CE]">
-                    1. Qué incluir en el PDF
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <span className="text-[13px] font-semibold text-slate-900">
+                      Qué incluir en el PDF
+                    </span>
+                  </div>
                   {cfg.scopeMode !== 'all' && (
-                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#0752CE] cursor-pointer">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0752CE] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={cfg.autoAdaptTitleByScope}
@@ -893,19 +896,23 @@ export function PdfStudio({
                         key={m.id}
                         type="button"
                         onClick={() => handleScopeModeChange(m.id)}
-                        className={`p-2 rounded-lg border text-left transition-colors ${
+                        className={`p-2.5 rounded-xl border text-left transition-all ${
                           active
-                            ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300'
+                            ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
+                            : 'bg-white text-slate-700 border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/70'
                         }`}
                       >
-                        <div className="flex items-center gap-1.5 text-xs font-extrabold">
-                          <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <div className="flex items-center gap-1.5 text-xs font-semibold">
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              active ? 'text-[#0752CE]' : 'text-slate-400'
+                            }`}
+                          />
                           <span className="truncate">{m.label}</span>
                         </div>
                         <div
-                          className={`text-[10px] mt-0.5 font-mono ${
-                            active ? 'text-blue-100' : 'text-slate-500'
+                          className={`text-[10px] mt-0.5 font-mono tabular-nums ${
+                            active ? 'text-[#0752CE]/80 font-medium' : 'text-slate-500'
                           }`}
                         >
                           {m.sub}
@@ -916,12 +923,12 @@ export function PdfStudio({
                 </div>
 
                 {cfg.scopeMode === 'brand' && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="pt-2.5 border-t border-slate-100 space-y-2">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-600">
+                      <span className="font-medium text-slate-600">
                         Clic para elegir marca (+ para sumar varias):
                       </span>
-                      <span className="font-bold text-[#0752CE]">{effectiveCopy.line2}</span>
+                      <span className="font-semibold text-[#0752CE]">{effectiveCopy.line2}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
                       {availableBrands.map((b) => {
@@ -931,10 +938,10 @@ export function PdfStudio({
                         return (
                           <div
                             key={b.brand}
-                            className={`inline-flex items-center rounded-md border text-xs overflow-hidden ${
+                            className={`inline-flex items-center rounded-lg border text-xs overflow-hidden transition-colors ${
                               selected
-                                ? 'bg-[#0752CE] text-white border-[#0752CE] font-bold'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                ? 'bg-blue-50 text-[#0752CE] border-[#0752CE]/45 font-semibold'
+                                : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50'
                             }`}
                           >
                             <button
@@ -944,8 +951,8 @@ export function PdfStudio({
                             >
                               <span>{b.brand}</span>
                               <span
-                                className={`ml-1 text-[10px] font-mono ${
-                                  selected ? 'text-blue-100' : 'text-slate-400'
+                                className={`ml-1 text-[10px] font-mono tabular-nums ${
+                                  selected ? 'text-[#0752CE]/75' : 'text-slate-400'
                                 }`}
                               >
                                 ({b.cardCount})
@@ -957,8 +964,8 @@ export function PdfStudio({
                               title="Sumar o quitar otra marca"
                               className={`px-1.5 py-1 border-l text-[10px] font-mono ${
                                 selected
-                                  ? 'border-blue-400/50 hover:bg-blue-800 text-white'
-                                  : 'border-slate-200 hover:bg-slate-200 text-slate-500'
+                                  ? 'border-[#0752CE]/25 hover:bg-blue-100/80 text-[#0752CE]'
+                                  : 'border-slate-200 hover:bg-slate-100 text-slate-500'
                               }`}
                             >
                               {selected ? '✓' : '+'}
@@ -971,12 +978,12 @@ export function PdfStudio({
                 )}
 
                 {cfg.scopeMode === 'category' && (
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="pt-2.5 border-t border-slate-100 space-y-2">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-slate-600">
+                      <span className="font-medium text-slate-600">
                         Clic para elegir categoría (+ para sumar varias):
                       </span>
-                      <span className="font-bold text-[#0752CE]">{effectiveCopy.line2}</span>
+                      <span className="font-semibold text-[#0752CE]">{effectiveCopy.line2}</span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {sections.map(([secId, secTitle]) => {
@@ -986,10 +993,10 @@ export function PdfStudio({
                         return (
                           <div
                             key={secId}
-                            className={`inline-flex items-center rounded-md border text-xs overflow-hidden ${
+                            className={`inline-flex items-center rounded-lg border text-xs overflow-hidden transition-colors ${
                               selected
-                                ? 'bg-[#0752CE] text-white border-[#0752CE] font-bold'
-                                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                ? 'bg-blue-50 text-[#0752CE] border-[#0752CE]/45 font-semibold'
+                                : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50'
                             }`}
                           >
                             <button
@@ -999,8 +1006,8 @@ export function PdfStudio({
                             >
                               <span>{secTitle}</span>
                               <span
-                                className={`ml-1 text-[10px] font-mono ${
-                                  selected ? 'text-blue-100' : 'text-slate-400'
+                                className={`ml-1 text-[10px] font-mono tabular-nums ${
+                                  selected ? 'text-[#0752CE]/75' : 'text-slate-400'
                                 }`}
                               >
                                 ({count})
@@ -1012,8 +1019,8 @@ export function PdfStudio({
                               title="Sumar o quitar otra categoría"
                               className={`px-1.5 py-1 border-l text-[10px] font-mono ${
                                 selected
-                                  ? 'border-blue-400/50 hover:bg-blue-800 text-white'
-                                  : 'border-slate-200 hover:bg-slate-200 text-slate-500'
+                                  ? 'border-[#0752CE]/25 hover:bg-blue-100/80 text-[#0752CE]'
+                                  : 'border-slate-200 hover:bg-slate-100 text-slate-500'
                               }`}
                             >
                               {selected ? '✓' : '+'}
@@ -1097,7 +1104,7 @@ export function PdfStudio({
                               <div className="min-w-0 flex-1">
                                 <div className="font-bold text-slate-900 truncate">{card.title}</div>
                                 <div className="text-[10px] text-slate-500 font-mono">
-                                  {p0.brand} · {money(p0.price, cur)}
+                                  {p0.brand} · {formatCatalogPrice(p0.price, cfg)}
                                 </div>
                               </div>
                             </div>
@@ -1110,17 +1117,17 @@ export function PdfStudio({
               </div>
 
               {/* BLOQUE 2: PERSONALIZACIÓN (3 PESTAÑAS ÚNICAS, SIN DUPLICADOS) */}
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="p-3 bg-slate-50 border-b border-slate-200 space-y-2.5">
-                  <div className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-300 rounded-lg">
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#0752CE] shrink-0" />
+              <div className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                <div className="p-3.5 bg-slate-50/75 border-b border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200/90 rounded-xl focus-within:border-[#0752CE] focus-within:ring-2 focus-within:ring-[#0752CE]/15 transition-shadow">
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <input
                       type="text"
                       value={configSearch}
                       onChange={(e) => setConfigSearch(e.target.value)}
                       placeholder="Buscar opción (precio, stock, QR, portada, filas…)"
                       aria-label="Buscar opción del PDF"
-                      className="w-full text-xs bg-transparent focus:outline-none"
+                      className="w-full text-xs bg-transparent text-slate-800 placeholder:text-slate-400 focus:outline-none"
                     />
                     {configSearch && (
                       <button
@@ -1135,7 +1142,7 @@ export function PdfStudio({
                   </div>
 
                   {!isSearchingConfig && (
-                    <div className="grid grid-cols-3 gap-1.5">
+                    <div className="grid grid-cols-3 p-1 bg-slate-200/65 rounded-xl gap-1">
                       {[
                         {
                           id: 'pages_data' as PdfConfigTab,
@@ -1163,13 +1170,17 @@ export function PdfStudio({
                             key={tab.id}
                             type="button"
                             onClick={() => handlePdfConfigTabChange(tab.id)}
-                            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-bold transition-colors whitespace-nowrap ${
+                            className={`inline-flex items-center justify-center gap-1 sm:gap-1.5 py-1.5 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-xs font-semibold transition-all whitespace-nowrap ${
                               active
-                                ? 'bg-[#0752CE] text-white'
-                                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                                ? 'bg-white text-slate-950 shadow-xs'
+                                : 'text-slate-600 hover:text-slate-900'
                             }`}
                           >
-                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <Icon
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                active ? 'text-[#0752CE]' : 'text-slate-400'
+                              }`}
+                            />
                             <span className="sm:hidden">{tab.shortLabel}</span>
                             <span className="hidden sm:inline">{tab.label}</span>
                           </button>
@@ -1179,7 +1190,7 @@ export function PdfStudio({
                   )}
                 </div>
 
-                <div className="p-4 sm:p-5 divide-y divide-slate-200 space-y-4">
+                <div className="p-4 sm:p-5 divide-y divide-slate-100 space-y-4">
                   {/* -------------------- TAB 1: DISEÑO Y DATOS (ÚNICO LUGAR DE INTERRUPTORES) -------------------- */}
                   {(pdfTab === 'pages_data' || isSearchingConfig) && (
                     <div className="space-y-5">
@@ -1189,10 +1200,10 @@ export function PdfStudio({
                       ) && (
                         <div className="space-y-2.5">
                           <div className="flex items-center justify-between">
-                            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                            <span className="text-[13px] font-semibold text-slate-900">
                               Fichas por página
                             </span>
-                            <span className="text-[11px] font-mono font-bold text-[#0752CE]">
+                            <span className="text-[11px] font-mono tabular-nums font-semibold text-[#0752CE]">
                               {cardsPerPage} por hoja
                             </span>
                           </div>
@@ -1217,20 +1228,20 @@ export function PdfStudio({
                                     setPreviewPageIndex(0);
                                     setPreviewTab('products');
                                   }}
-                                  className={`p-2 rounded-lg border text-left transition-all ${
+                                  className={`p-2.5 rounded-xl border text-left transition-all ${
                                     active
-                                      ? 'border-[#0752CE] bg-blue-50/90 text-[#0752CE] shadow-xs'
-                                      : 'border-slate-200 hover:border-slate-300 bg-white text-slate-800'
+                                      ? 'border-[#0752CE]/50 bg-blue-50/85 text-[#0752CE] ring-1 ring-[#0752CE]/15'
+                                      : 'border-slate-200/90 hover:border-slate-300 hover:bg-slate-50/70 bg-white text-slate-800'
                                   }`}
                                 >
                                   <div className="flex items-center justify-between gap-1.5 mb-1">
-                                    <span className="text-[10px] font-mono font-bold opacity-80">
+                                    <span className="text-[10px] font-mono tabular-nums font-semibold opacity-75">
                                       {m.badge}
                                     </span>
                                     <div
                                       className={`w-7 h-5 rounded-[3px] border p-0.5 grid gap-0.5 ${
                                         active
-                                          ? 'border-[#0752CE]/40 bg-white'
+                                          ? 'border-[#0752CE]/35 bg-white'
                                           : 'border-slate-200 bg-slate-50'
                                       }`}
                                       style={{
@@ -1249,7 +1260,7 @@ export function PdfStudio({
                                       ))}
                                     </div>
                                   </div>
-                                  <span className="text-xs font-extrabold block leading-tight">
+                                  <span className="text-xs font-semibold block leading-tight">
                                     {m.title}
                                   </span>
                                 </button>
@@ -1259,279 +1270,17 @@ export function PdfStudio({
                         </div>
                       )}
 
-                      {/* Visibilidad y sub-opciones (unificadas una sola vez) */}
+                      {/* Visibilidad y sub-opciones compartidas entre PDF e Imagen PNG */}
                       {matchesConfigSearch(
-                        'precios moneda soles dolares descuento oferta antes tachado stock agotados disponible sku marca especificaciones descripcion variantes boton tienda'
+                        'precios moneda soles dolares tipo de cambio descuento oferta antes tachado stock agotados disponible sku marca especificaciones descripcion variantes boton tienda'
                       ) && (
-                        <div className="space-y-3 pt-4 border-t border-slate-200 text-xs">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 block">
-                            Datos visibles en cada ficha
-                          </span>
-
-                          {/* Precios */}
-                          <div className="p-3 rounded-lg border border-slate-200 space-y-2.5">
-                            <label className="flex items-center justify-between cursor-pointer">
-                              <span className="font-bold text-slate-900">Mostrar precios</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showPrices}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showPrices: e.target.checked })
-                                }
-                                className="w-4 h-4 rounded text-[#0752CE]"
-                              />
-                            </label>
-                            {cfg.showPrices && (
-                              <div className="pt-2 border-t border-slate-100 space-y-2">
-                                <div className="flex flex-wrap gap-3 text-slate-700">
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={cfg.showComparePrice}
-                                      onChange={(e) =>
-                                        onUpdatePdfDesign({ showComparePrice: e.target.checked })
-                                      }
-                                    />
-                                    <span>Precio anterior</span>
-                                  </label>
-                                  <label className="flex items-center gap-1.5 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={cfg.showDiscountBadge}
-                                      onChange={(e) =>
-                                        onUpdatePdfDesign({ showDiscountBadge: e.target.checked })
-                                      }
-                                    />
-                                    <span>Insignia -% OFF</span>
-                                  </label>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[11px] font-semibold text-slate-500">
-                                    Moneda:
-                                  </span>
-                                  {['S/', 'US$', 'S/ (Inc. IGV)'].map((sym) => (
-                                    <button
-                                      key={sym}
-                                      type="button"
-                                      onClick={() => onUpdatePdfDesign({ currencySymbol: sym })}
-                                      className={`px-2 py-1 rounded text-[11px] font-bold border ${
-                                        cfg.currencySymbol === sym
-                                          ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                                          : 'bg-white text-slate-700 border-slate-200'
-                                      }`}
-                                    >
-                                      {sym}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Stock */}
-                          <div className="p-3 rounded-lg border border-slate-200 space-y-2.5">
-                            <label className="flex items-center justify-between cursor-pointer">
-                              <span className="font-bold text-slate-900">Mostrar stock</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showStockCount}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showStockCount: e.target.checked })
-                                }
-                                className="w-4 h-4 rounded text-[#0752CE]"
-                              />
-                            </label>
-                            {cfg.showStockCount && (
-                              <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100">
-                                {[
-                                  { id: 'exact_count', label: 'Exacto (6 u.)' },
-                                  { id: 'available_only', label: '"Disponible"' },
-                                  { id: 'low_stock_alert', label: 'Alerta bajas' },
-                                ].map((stMode) => (
-                                  <button
-                                    key={stMode.id}
-                                    type="button"
-                                    onClick={() =>
-                                      onUpdatePdfDesign({
-                                        stockDisplayMode: stMode.id as PdfStockDisplayMode,
-                                      })
-                                    }
-                                    className={`py-1.5 px-2 rounded border text-[11px] font-bold text-center ${
-                                      cfg.stockDisplayMode === stMode.id
-                                        ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                                        : 'bg-slate-50 text-slate-700 border-slate-200'
-                                    }`}
-                                  >
-                                    {stMode.label}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                            <div className="flex flex-wrap gap-3 pt-1 text-slate-700">
-                              <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={cfg.showVariantStock}
-                                  onChange={(e) =>
-                                    onUpdatePdfDesign({ showVariantStock: e.target.checked })
-                                  }
-                                />
-                                <span>Stock en variantes</span>
-                              </label>
-                              <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={cfg.includeOutOfStock}
-                                  onChange={(e) =>
-                                    onUpdatePdfDesign({ includeOutOfStock: e.target.checked })
-                                  }
-                                />
-                                <span>Incluir agotados (Stock 0)</span>
-                              </label>
-                            </div>
-                          </div>
-
-                          {/* Toggles directos: Marca, SKU, Descripción, Variantes */}
-                          <div className="grid grid-cols-2 gap-2">
-                            <label className="flex items-center justify-between p-2.5 border border-slate-200 rounded-lg cursor-pointer">
-                              <span className="font-semibold">Marca</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showBrandBadge}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showBrandBadge: e.target.checked })
-                                }
-                              />
-                            </label>
-                            <label className="flex items-center justify-between p-2.5 border border-slate-200 rounded-lg cursor-pointer">
-                              <span className="font-semibold">Código SKU</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showSku}
-                                onChange={(e) => onUpdatePdfDesign({ showSku: e.target.checked })}
-                              />
-                            </label>
-                            <label className="flex items-center justify-between p-2.5 border border-slate-200 rounded-lg cursor-pointer">
-                              <span className="font-semibold">Descripción</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showDescription}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showDescription: e.target.checked })
-                                }
-                              />
-                            </label>
-                            <label className="flex items-center justify-between p-2.5 border border-slate-200 rounded-lg cursor-pointer">
-                              <span className="font-semibold">Variantes / Colores</span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showVariantsList}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showVariantsList: e.target.checked })
-                                }
-                              />
-                            </label>
-                          </div>
-
-                          {/* Especificaciones */}
-                          <div className="p-3 rounded-lg border border-slate-200 space-y-2">
-                            <label className="flex items-center justify-between cursor-pointer">
-                              <span className="font-bold text-slate-900">
-                                Especificaciones técnicas
-                              </span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showSpecs}
-                                onChange={(e) => onUpdatePdfDesign({ showSpecs: e.target.checked })}
-                                className="w-4 h-4 rounded text-[#0752CE]"
-                              />
-                            </label>
-                            {cfg.showSpecs && (
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                                <div className="flex items-center gap-1">
-                                  <span className="text-[11px] text-slate-500 mr-1">Máx:</span>
-                                  {([2, 3, 4, 5] as const).map((n) => (
-                                    <button
-                                      key={n}
-                                      type="button"
-                                      onClick={() => onUpdatePdfDesign({ specsMaxCount: n })}
-                                      className={`w-6 h-6 rounded border text-[11px] font-bold ${
-                                        cfg.specsMaxCount === n
-                                          ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                                          : 'bg-slate-50 text-slate-700 border-slate-200'
-                                      }`}
-                                    >
-                                      {n}
-                                    </button>
-                                  ))}
-                                </div>
-                                <div className="flex items-center gap-1">
-                                  {[
-                                    { id: 'boxed_rows', label: 'Cajas' },
-                                    { id: 'clean_inline', label: 'Viñetas' },
-                                  ].map((sp) => (
-                                    <button
-                                      key={sp.id}
-                                      type="button"
-                                      onClick={() =>
-                                        onUpdatePdfDesign({
-                                          specsStyle: sp.id as 'boxed_rows' | 'clean_inline',
-                                        })
-                                      }
-                                      className={`px-2 py-1 rounded border text-[11px] font-bold ${
-                                        cfg.specsStyle === sp.id
-                                          ? 'bg-slate-900 text-white border-slate-900'
-                                          : 'bg-white text-slate-600 border-slate-200'
-                                      }`}
-                                    >
-                                      {sp.label}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Botón interactivo */}
-                          <div className="p-3 rounded-lg border border-slate-200 space-y-2">
-                            <label className="flex items-center justify-between cursor-pointer">
-                              <span className="font-bold text-slate-900">
-                                Botón de acción en ficha
-                              </span>
-                              <input
-                                type="checkbox"
-                                checked={cfg.showCardActionButton}
-                                onChange={(e) =>
-                                  onUpdatePdfDesign({ showCardActionButton: e.target.checked })
-                                }
-                              />
-                            </label>
-                            {cfg.showCardActionButton && (
-                              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-                                <input
-                                  type="text"
-                                  value={cfg.cardActionText}
-                                  onChange={(e) =>
-                                    onUpdatePdfDesign({ cardActionText: e.target.value })
-                                  }
-                                  placeholder="Texto del botón"
-                                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-bold"
-                                />
-                                <select
-                                  value={cfg.cardActionTarget}
-                                  onChange={(e) =>
-                                    onUpdatePdfDesign({
-                                      cardActionTarget: e.target.value as 'store' | 'whatsapp',
-                                    })
-                                  }
-                                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-medium bg-white"
-                                >
-                                  <option value="store">Abrir tecruta.com</option>
-                                  <option value="whatsapp">Abrir WhatsApp</option>
-                                </select>
-                              </div>
-                            )}
-                          </div>
+                        <div className="pt-4 border-t border-slate-100">
+                          <VisibleDataControls
+                            cfg={cfg}
+                            onUpdatePdfDesign={onUpdatePdfDesign}
+                            mode="pdf"
+                            heading="Datos visibles en cada ficha"
+                          />
                         </div>
                       )}
 
@@ -1539,11 +1288,11 @@ export function PdfStudio({
                       {matchesConfigSearch(
                         'letra fuente tamano indice separadores pie de pagina numeracion'
                       ) && (
-                        <div className="space-y-3 pt-4 border-t border-slate-200 text-xs">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800 block">
+                        <div className="space-y-3 pt-4 border-t border-slate-100 text-xs">
+                          <span className="text-[13px] font-semibold text-slate-900 block">
                             Tipografía y estructura
                           </span>
-                          <div className="grid grid-cols-3 gap-1.5">
+                          <div className="grid grid-cols-3 p-1 bg-slate-100/90 rounded-xl gap-1">
                             {[
                               { id: 'normal', label: 'Normal' },
                               { id: 'large', label: 'Grande' },
@@ -1555,10 +1304,10 @@ export function PdfStudio({
                                 onClick={() =>
                                   onUpdatePdfDesign({ fontScale: f.id as PdfFontScale })
                                 }
-                                className={`py-1.5 px-2 font-bold rounded-lg border text-center ${
+                                className={`py-1.5 px-2 font-semibold rounded-lg text-center transition-all ${
                                   cfg.fontScale === f.id
-                                    ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                                    : 'bg-white text-slate-700 border-slate-200'
+                                    ? 'bg-white text-[#0752CE] shadow-xs'
+                                    : 'text-slate-600 hover:text-slate-900'
                                 }`}
                               >
                                 {f.label}
@@ -1566,7 +1315,7 @@ export function PdfStudio({
                             ))}
                           </div>
 
-                          <div className="space-y-1.5">
+                          <div className="space-y-2 pt-0.5">
                             <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
                               <input
                                 type="checkbox"
@@ -1610,7 +1359,7 @@ export function PdfStudio({
                     ) && (
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          <span className="text-[13px] font-semibold text-slate-900">
                             Diseño y textos de portada
                           </span>
                           <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0752CE] cursor-pointer">
@@ -1972,14 +1721,14 @@ export function PdfStudio({
                   {/* -------------------- TAB 3: PÁGINA FINAL Y QR (WHATSAPP EN TIENDA ÚNICA) -------------------- */}
                   {(pdfTab === 'closing_whatsapp' || isSearchingConfig) &&
                     matchesConfigSearch(
-                      'cierre pagina final whatsapp pasos qr entregas lima peru pagos'
+                      'cierre pagina final whatsapp pasos qr entregas lima peru pagos garantia yape plin'
                     ) && (
                       <div className="space-y-4">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                          <span className="text-[13px] font-semibold text-slate-900">
                             Página final y código QR
                           </span>
-                          <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0752CE] cursor-pointer">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0752CE] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={cfg.showClosingPage}
@@ -1991,64 +1740,37 @@ export function PdfStudio({
                           </label>
                         </div>
 
-                        {/* Edición directa de números de WhatsApp para portada, pie y QR */}
-                        <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 text-xs">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                                <Phone className="w-3.5 h-3.5 text-[#0752CE]" />
-                                <span>WhatsApp activos ({activePhones.length})</span>
+                        {/* Configuración compartida de Empresa y WhatsApp */}
+                        <div className="p-3.5 bg-slate-50/75 border border-slate-200/80 rounded-xl space-y-2 text-xs">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                <Building2 className="w-3.5 h-3.5 text-[#0752CE]" />
+                                <span>
+                                  {s.salesNoteProfile?.companyName || 'TECRUTA'} ·{' '}
+                                  {cfg.coverWebsite || 'tecruta.com'}
+                                </span>
                               </div>
-                              <div className="text-[11px] font-mono text-slate-600 truncate mt-0.5">
-                                {activePhones.length > 0
-                                  ? activePhones.map((p) => formatPhoneDisplay(p)).join(' · ')
-                                  : 'Sin números activos'}
+                              <div className="text-[11px] font-mono tabular-nums text-slate-600 flex items-center gap-1.5 truncate">
+                                <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">
+                                  {activePhones.length > 0
+                                    ? activePhones.map((p) => formatPhoneDisplay(p)).join(' · ')
+                                    : 'Sin números activos'}
+                                </span>
                               </div>
+                              <p className="text-[11px] text-slate-500">
+                                Compartido con Nota de Venta, portada, pie y código QR.
+                              </p>
                             </div>
                             <button
                               type="button"
-                              onClick={() => {
-                                if (!editingWhatsapps) {
-                                  setWhatsappDraft(activePhones.join(', '));
-                                }
-                                setEditingWhatsapps((prev) => !prev);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-[#0752CE] bg-white border border-slate-200 hover:border-[#0752CE] rounded-md shrink-0"
+                              onClick={onOpenCompanySettings}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#0752CE] bg-white border border-slate-200/90 hover:border-[#0752CE]/50 hover:bg-blue-50/50 rounded-lg transition-colors shrink-0"
                             >
-                              <span>{editingWhatsapps ? 'Cerrar' : 'Editar WhatsApp'}</span>
+                              <span>Editar Empresa y WhatsApp</span>
                             </button>
                           </div>
-
-                          {editingWhatsapps && (
-                            <div className="pt-2 border-t border-slate-200 space-y-2">
-                              <label className="block text-[11px] font-semibold text-slate-600">
-                                Números separados por coma (ej. 970855278, 919147293)
-                              </label>
-                              <div className="flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={whatsappDraft}
-                                  onChange={(e) => setWhatsappDraft(e.target.value)}
-                                  placeholder="970855278, 919147293"
-                                  className="flex-1 px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md focus:outline-none focus:border-[#0752CE]"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const next = whatsappDraft
-                                      .split(/[,;\n/]+/)
-                                      .map((item) => item.trim())
-                                      .filter(Boolean);
-                                    onUpdateWhatsapps(next);
-                                    setEditingWhatsapps(false);
-                                  }}
-                                  className="px-3 py-1.5 text-[11px] font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-md shrink-0"
-                                >
-                                  Guardar
-                                </button>
-                              </div>
-                            </div>
-                          )}
                         </div>
 
                         {cfg.showClosingPage && (
@@ -2185,6 +1907,51 @@ export function PdfStudio({
                                     />
                                   </div>
 
+                                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                                    <label className="flex items-center justify-between cursor-pointer">
+                                      <span className="font-bold text-slate-800">
+                                        Garantía y Pagos
+                                      </span>
+                                      <input
+                                        type="checkbox"
+                                        checked={cfg.showClosingPaymentLine}
+                                        onChange={(e) =>
+                                          onUpdatePdfDesign({
+                                            showClosingPaymentLine: e.target.checked,
+                                          })
+                                        }
+                                      />
+                                    </label>
+                                    {cfg.showClosingPaymentLine && (
+                                      <div className="grid grid-cols-3 gap-1.5">
+                                        <input
+                                          type="text"
+                                          value={cfg.closingPaymentLabel}
+                                          onChange={(e) =>
+                                            onUpdatePdfDesign({
+                                              closingPaymentLabel: e.target.value,
+                                            })
+                                          }
+                                          aria-label="Etiqueta de Garantía y Pagos"
+                                          placeholder="Garantía y Pagos:"
+                                          className="px-2 py-1 text-xs font-bold border border-slate-300 rounded"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={cfg.closingPaymentText}
+                                          onChange={(e) =>
+                                            onUpdatePdfDesign({
+                                              closingPaymentText: e.target.value,
+                                            })
+                                          }
+                                          aria-label="Texto de Garantía y Pagos"
+                                          placeholder="Yape, Plin, transferencia bancaria y garantía directa…"
+                                          className="col-span-2 px-2 py-1 text-xs border border-slate-300 rounded"
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+
                                   <div className="pt-2 border-t border-slate-100 space-y-2">
                                     <div className="flex items-center justify-between gap-2">
                                       <label className="flex items-center gap-1.5 font-bold text-slate-800 cursor-pointer">
@@ -2252,7 +2019,7 @@ export function PdfStudio({
                       onClick={onOpenCatalog}
                       className="inline-flex items-center gap-1 text-[#0752CE] hover:underline font-bold"
                     >
-                      <span>Ver / editar en Catálogo</span>
+                      <span>Ver en Inventario API</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>

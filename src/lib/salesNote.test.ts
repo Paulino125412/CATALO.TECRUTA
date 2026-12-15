@@ -393,5 +393,143 @@ test('extractRecentClientsFromSavedNotes deduplicates real clients and excludes 
   assert.equal(delivery.unitPrice, 12);
 });
 
+test('clampItemDiscount keeps visual discountValue within subtotal or 100%', async () => {
+  const { clampItemDiscount } = await import('./salesNote');
+  const base = createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[0], 'clamp-1'); // price 22, qty 1
+
+  const tooHighAmount = clampItemDiscount({ ...base, discountMode: 'amount', discountValue: 99 });
+  assert.equal(tooHighAmount.discountValue, 22);
+
+  const reducedPrice = clampItemDiscount({
+    ...base,
+    quantity: 1,
+    unitPrice: 15,
+    discountMode: 'amount',
+    discountValue: 20,
+  });
+  assert.equal(reducedPrice.discountValue, 15);
+
+  const tooHighPercent = clampItemDiscount({
+    ...base,
+    discountMode: 'percent',
+    discountValue: 150,
+  });
+  assert.equal(tooHighPercent.discountValue, 100);
+});
+
+test('computeIgvBreakdown splits grand total cleanly into Op. Gravada + IGV (18%)', async () => {
+  const { computeIgvBreakdown, sanitizeSaleNoteData } = await import('./salesNote');
+
+  const exact = computeIgvBreakdown(118);
+  assert.equal(exact.taxableBase, 100);
+  assert.equal(exact.igvAmount, 18);
+  assert.equal(exact.total, 118);
+
+  const decimal = computeIgvBreakdown(101.9);
+  assert.equal(Number((decimal.taxableBase + decimal.igvAmount).toFixed(2)), 101.9);
+
+  const zero = computeIgvBreakdown(0);
+  assert.equal(zero.taxableBase, 0);
+  assert.equal(zero.igvAmount, 0);
+
+  const sanitizedWithIgv = sanitizeSaleNoteData({
+    series: 'NV01',
+    correlative: 1,
+    showIgvBreakdown: true,
+    items: [],
+    payments: [],
+  });
+  assert.equal(sanitizedWithIgv?.showIgvBreakdown, true);
+});
+
+test('resolvePaymentStatusTransition switches CANCELADO to PARCIAL on pending balance and restores on full payment', async () => {
+  const { resolvePaymentStatusTransition } = await import('./salesNote');
+
+  // Split payment leaves S/ 40 pending -> CANCELADO becomes PARCIAL
+  assert.equal(resolvePaymentStatusTransition('CANCELADO', 100, 60, false), 'PARCIAL');
+
+  // Completing payment restores PARCIAL -> CANCELADO
+  assert.equal(resolvePaymentStatusTransition('PARCIAL', 100, 100, false), 'CANCELADO');
+  assert.equal(resolvePaymentStatusTransition('PARCIAL', 100, 60, true), 'CANCELADO');
+
+  // Never overrides ANULADO or PENDIENTE
+  assert.equal(resolvePaymentStatusTransition('ANULADO', 100, 50, false), 'ANULADO');
+  assert.equal(resolvePaymentStatusTransition('PENDIENTE', 100, 50, false), 'PENDIENTE');
+});
+
+test('JSON and CSV backup serialization, formula neutralization, and import round-trip work accurately', async () => {
+  const {
+    createDefaultClient,
+    createDefaultCompany,
+    mergeImportedSavedNotes,
+    parseImportedSalesNotes,
+    serializeSavedNotesToCsv,
+    serializeSavedNotesToJson,
+  } = await import('./salesNote');
+
+  const note1 = {
+    id: 'sn_backup_1',
+    createdAt: '2026-12-13T10:00:00.000Z',
+    updatedAt: '2026-12-13T10:05:00.000Z',
+    data: {
+      series: 'NV01',
+      correlative: 10,
+      company: createDefaultCompany(['970855278'], 'tecruta.com'),
+      client: { ...createDefaultClient(), name: '=HYPERLINK("bad") Cliente', status: 'PARCIAL' as const },
+      issueDateTime: '2026-12-13 / 10:00:00',
+      dueDate: '2026-12-13',
+      seller: 'Paul',
+      items: [createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[1], 'item-b1')],
+      paymentCondition: 'Contado' as const,
+      payments: [
+        { id: 'p1', method: 'Yape' as const, amount: 70 },
+        { id: 'p2', method: 'Efectivo' as const, amount: 0 },
+      ],
+      autoSyncSinglePayment: false,
+      showIgvBreakdown: true,
+      notes: 'Entrega en tienda, "urgente"',
+    },
+  };
+
+  // JSON round-trip
+  const jsonText = serializeSavedNotesToJson([note1]);
+  const parsedJson = parseImportedSalesNotes(jsonText, 'respaldo.json');
+  assert.equal(parsedJson.format, 'json');
+  assert.equal(parsedJson.notes.length, 1);
+  assert.equal(parsedJson.notes[0]?.id, 'sn_backup_1');
+  assert.equal(parsedJson.notes[0]?.data.showIgvBreakdown, true);
+  assert.equal(parsedJson.notes[0]?.data.payments.length, 2);
+
+  // CSV round-trip + formula injection neutralization in visible client cell
+  const csvText = serializeSavedNotesToCsv([note1]);
+  assert.ok(csvText.includes(`"'=HYPERLINK(""bad"") Cliente"`));
+  const parsedCsv = parseImportedSalesNotes(csvText, 'respaldo.csv');
+  assert.equal(parsedCsv.format, 'csv');
+  assert.equal(parsedCsv.notes.length, 1);
+  assert.equal(parsedCsv.notes[0]?.data.client.status, 'PARCIAL');
+  assert.equal(parsedCsv.notes[0]?.data.items[0]?.sku, 'CM916-75646P');
+
+  // Simple flat CSV without respaldo_json still imports cleanly
+  const flatCsv = [
+    'numero,cliente,estado,total,resumen_productos',
+    'NV01-00000011,María López,CANCELADO,85.00,Adaptador UGREEN (x1)',
+  ].join('\n');
+  const parsedFlat = parseImportedSalesNotes(flatCsv, 'simple.csv');
+  assert.equal(parsedFlat.notes.length, 1);
+  assert.equal(parsedFlat.notes[0]?.data.correlative, 11);
+  assert.equal(parsedFlat.notes[0]?.data.client.name, 'María López');
+
+  // Merge updates existing IDs and adds new ones
+  const merged = mergeImportedSavedNotes([note1], [note1, parsedFlat.notes[0]!]);
+  assert.equal(merged.added, 1);
+  assert.equal(merged.updated, 1);
+  assert.equal(merged.merged.length, 2);
+
+  // Rejects empty/malformed files
+  assert.throws(() => parseImportedSalesNotes('', 'empty.json'));
+  assert.throws(() => parseImportedSalesNotes('{bad json', 'broken.json'));
+});
+
+
 
 

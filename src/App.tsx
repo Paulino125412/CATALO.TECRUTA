@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   Plus,
   RefreshCw,
@@ -9,6 +9,7 @@ import {
   AlertCircle,
   X,
   ArrowUpRight,
+  Building2,
 } from 'lucide-react';
 import {
   type Catalog,
@@ -16,11 +17,16 @@ import {
   type Product,
   type PdfDesignSettings,
   type SalesNoteProfile,
+  type SharedCompanyConfig,
+  applySharedCompanySettings,
+  computeCatalogMetrics,
   defaults,
+  formatSyncSummaryToast,
   sanitizeGroups,
 } from './lib/catalog';
 import { downloadCatalog, downloadProductImagePng } from './lib/pdf';
 import { CatalogSection } from './components/CatalogSection';
+import { CompanySettingsModal } from './components/CompanySettingsModal';
 import { PdfStudio } from './components/PdfStudio';
 import { ProductModal } from './components/ProductModal';
 import { SalesNoteWorkspace } from './components/SalesNoteWorkspace';
@@ -81,10 +87,16 @@ export default function App() {
   const [pdfProgress, setPdfProgress] = useState('');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [modalProduct, setModalProduct] = useState<Product | null | undefined>(undefined);
+  const [showCompanyModal, setShowCompanyModal] = useState(false);
+  const dataRef = useRef<Catalog>(data);
   const serverVersionRef = useRef<{ revision: number; fetchedAt: string }>({
     revision: 0,
     fetchedAt: '',
   });
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   const showToast = useCallback((text: string, type: 'success' | 'error' = 'success') => {
     setToast({ text, type });
@@ -109,6 +121,7 @@ export default function App() {
           revision: merged.revision,
           fetchedAt: merged.fetchedAt,
         };
+        dataRef.current = merged;
         setData(merged);
         try {
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
@@ -133,94 +146,69 @@ export default function App() {
     [showToast]
   );
 
-  // Load authoritative shared snapshot from Express server on mount and keep in sync across computers
+  // Load authoritative local snapshot from Express server once on mount (no automatic background polling or external API calls)
   useEffect(() => {
-    pullSharedCatalogFromServer(false);
-
-    const checkServerVersion = async () => {
-      try {
-        const r = await fetch('/api/catalog/version', { cache: 'no-store' });
-        if (!r.ok) return;
-        const v = (await r.json()) as {
-          revision: number;
-          fetchedAt: string;
-          productCount: number;
-        };
-        if (
-          (serverVersionRef.current.revision > 0 &&
-            v.revision > serverVersionRef.current.revision) ||
-          (serverVersionRef.current.fetchedAt &&
-            v.fetchedAt !== serverVersionRef.current.fetchedAt)
-        ) {
-          await pullSharedCatalogFromServer(true);
-        }
-      } catch {
-        // ignore network hiccups
-      }
-    };
-
-    const interval = setInterval(checkServerVersion, 12000);
-    const onFocus = () => {
-      checkServerVersion();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
-    };
+    void pullSharedCatalogFromServer(false);
   }, [pullSharedCatalogFromServer]);
 
-  // Persist updates to both localStorage and Express backend (sending only partial payload so settings edits never overwrite another computer's synced products)
+  // Persist updates to both localStorage and Express backend outside setData updater to avoid duplicate PUT requests
   const persistCatalogUpdate = useCallback(
     async (partial: Partial<Catalog>, toastMessage?: string) => {
-      setData((prev) => {
-        const nextProducts = Array.isArray(partial.products) ? partial.products : prev.products;
-        const nextSettings = partial.settings
-          ? {
-              ...prev.settings,
-              ...partial.settings,
-              groups: sanitizeGroups(
-                partial.settings.groups || prev.settings.groups,
-                nextProducts
-              ),
-              pdfDesign: {
-                ...prev.settings.pdfDesign,
-                ...(partial.settings.pdfDesign || {}),
-              },
-            }
-          : prev.settings;
+      const prev = dataRef.current;
+      const nextProducts = Array.isArray(partial.products) ? partial.products : prev.products;
+      const nextSettings = partial.settings
+        ? {
+            ...prev.settings,
+            ...partial.settings,
+            groups: sanitizeGroups(
+              partial.settings.groups || prev.settings.groups,
+              nextProducts
+            ),
+            pdfDesign: {
+              ...prev.settings.pdfDesign,
+              ...(partial.settings.pdfDesign || {}),
+            },
+          }
+        : prev.settings;
 
-        const next: Catalog = {
-          ...prev,
-          ...partial,
-          products: nextProducts,
-          settings: nextSettings,
-          revision: prev.revision + 1,
-        };
-        try {
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        fetch('/api/catalog', {
+      const next: Catalog = {
+        ...prev,
+        ...partial,
+        products: nextProducts,
+        settings: nextSettings,
+        revision: prev.revision + 1,
+      };
+
+      dataRef.current = next;
+      setData(next);
+
+      try {
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+
+      if (toastMessage) {
+        showToast(toastMessage, 'success');
+      }
+
+      try {
+        const res = await fetch('/api/catalog', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(partial),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((savedServer: Catalog | null) => {
-            if (savedServer && typeof savedServer.revision === 'number') {
-              serverVersionRef.current = {
-                revision: savedServer.revision,
-                fetchedAt: savedServer.fetchedAt,
-              };
-            }
-          })
-          .catch(() => {});
-        return next;
-      });
-      if (toastMessage) {
-        showToast(toastMessage, 'success');
+        });
+        if (res.ok) {
+          const savedServer = (await res.json()) as Catalog | null;
+          if (savedServer && typeof savedServer.revision === 'number') {
+            serverVersionRef.current = {
+              revision: savedServer.revision,
+              fetchedAt: savedServer.fetchedAt,
+            };
+          }
+        }
+      } catch {
+        // local state & localStorage already updated
       }
     },
     [showToast]
@@ -239,6 +227,7 @@ export default function App() {
           revision: merged.revision,
           fetchedAt: merged.fetchedAt,
         };
+        dataRef.current = merged;
         setData(merged);
         try {
           localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(merged));
@@ -249,7 +238,7 @@ export default function App() {
           showToast(updated.error, 'error');
         } else {
           showToast(
-            'API sincronizada y guardada en el servidor. Cualquier otra computadora verá este catálogo actualizado sin volver a consultar la API.',
+            formatSyncSummaryToast(merged.lastSyncSummary, merged.products.length),
             'success'
           );
         }
@@ -315,7 +304,22 @@ export default function App() {
     );
   }
 
+  const catalogMetrics = useMemo(
+    () => computeCatalogMetrics(data.products, data.settings),
+    [data.products, data.settings]
+  );
+
   function handleUpdatePdfDesign(partial: Partial<PdfDesignSettings>) {
+    const nextSalesNoteProfile =
+      partial.coverWebsite !== undefined && data.settings.salesNoteProfile
+        ? {
+            ...data.settings.salesNoteProfile,
+            addressLine2:
+              partial.coverWebsite.trim().replace(/^https?:\/\//i, '').toUpperCase() ||
+              'TECRUTA.COM',
+          }
+        : data.settings.salesNoteProfile;
+
     persistCatalogUpdate({
       settings: {
         ...data.settings,
@@ -323,6 +327,7 @@ export default function App() {
           ...data.settings.pdfDesign,
           ...partial,
         },
+        ...(nextSalesNoteProfile ? { salesNoteProfile: nextSalesNoteProfile } : {}),
       },
     });
   }
@@ -339,23 +344,22 @@ export default function App() {
     );
   }
 
-  function handleUpdateWhatsapps(whatsapps: string[]) {
+  function handleSaveSharedCompany(config: SharedCompanyConfig) {
+    const nextSettings = applySharedCompanySettings(data.settings, config);
     persistCatalogUpdate(
       {
-        settings: {
-          ...data.settings,
-          whatsapps,
-        },
+        settings: nextSettings,
       },
-      'Números de WhatsApp actualizados.'
+      'Datos de Empresa y WhatsApp actualizados para PDF / PNG y Nota de Venta.'
     );
+    setShowCompanyModal(false);
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
-      {/* 3-Zone Top Bar Contract */}
-      <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-6 px-4 sm:px-6 py-3.5">
+    <div className="min-h-screen flex flex-col bg-[#F6F8FB] text-[#0F172A]">
+      {/* Refined 3-Zone SaaS Top Bar */}
+      <header className="no-print sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200/80">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-6 px-4 sm:px-6 h-16">
           {/* Zone 1: Single text element wordmark */}
           <a
             href="#top"
@@ -363,23 +367,23 @@ export default function App() {
               e.preventDefault();
               setWorkspace('pdf');
             }}
-            className="text-xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
+            className="font-display text-xl font-extrabold tracking-tight text-slate-950 whitespace-nowrap shrink-0"
           >
             Tec<span className="text-[#0752CE]">Ruta</span>
           </a>
 
-          {/* Zone 2: 4 concise single-line navigation links */}
+          {/* Zone 2: Clean single-line navigation links */}
           <nav
             aria-label="Navegación principal del panel único de catálogo PDF"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600"
+            className="hidden md:flex items-center gap-7 h-full text-sm"
           >
             <button
               type="button"
               onClick={() => setWorkspace('pdf')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`h-full inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 workspace === 'pdf'
-                  ? 'border-[#0752CE] text-[#0752CE] font-bold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'border-[#0752CE] text-[#0752CE] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
               Estudio PDF / PNG
@@ -387,31 +391,32 @@ export default function App() {
             <button
               type="button"
               onClick={() => setWorkspace('catalog')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`h-full inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 workspace === 'catalog'
-                  ? 'border-[#0752CE] text-[#0752CE] font-bold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'border-[#0752CE] text-[#0752CE] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              Catálogo Web
+              Inventario API
             </button>
             <button
               type="button"
               onClick={() => setWorkspace('sales_note')}
-              className={`py-1 transition-colors whitespace-nowrap shrink-0 border-b-2 ${
+              className={`h-full inline-flex items-center transition-colors whitespace-nowrap shrink-0 border-b-2 ${
                 workspace === 'sales_note'
-                  ? 'border-[#0752CE] text-[#0752CE] font-bold'
-                  : 'border-transparent hover:text-slate-900'
+                  ? 'border-[#0752CE] text-[#0752CE] font-semibold'
+                  : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
               Nota de Venta
             </button>
           </nav>
 
-          {/* Zone 3: Single Global Data Actions */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          {/* Zone 3: Quiet unboxed metrics + Consistent SaaS Actions */}
+          <div className="flex items-center gap-2 shrink-0">
             <span
-              title={`Catálogo compartido en servidor (${data.products.length} productos). Última sincronización: ${new Date(
+              data-testid="header-catalog-metrics"
+              title={`${catalogMetrics.inStockCards} fichas agrupadas (${catalogMetrics.inStockSkus} SKUs en stock de ${catalogMetrics.totalSkus} en API; ${catalogMetrics.outOfStockSkus} agotados). Última sincronización: ${new Date(
                 data.fetchedAt
               ).toLocaleString('es-PE', {
                 dateStyle: 'short',
@@ -419,14 +424,24 @@ export default function App() {
                 hour12: false,
                 timeZone: 'America/Lima',
               })}.`}
-              className="hidden lg:inline-block text-[11px] font-mono tabular-nums font-semibold text-slate-500 whitespace-nowrap"
+              className="hidden xl:inline-block text-xs font-mono tabular-nums text-slate-500 pr-2 mr-1 border-r border-slate-200 whitespace-nowrap"
             >
-              {data.products.length} productos
+              <strong className="font-semibold text-slate-800">{catalogMetrics.inStockCards}</strong> fichas ·{' '}
+              <strong className="font-semibold text-slate-800">{catalogMetrics.inStockSkus}</strong> SKUs en stock
             </span>
             <button
               type="button"
+              onClick={() => setShowCompanyModal(true)}
+              aria-label="Configurar Empresa y WhatsApp"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Building2 className="w-3.5 h-3.5 text-slate-500" />
+              <span className="hidden sm:inline">Empresa</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setModalProduct(null)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:bg-slate-50 hover:border-slate-300 rounded-lg transition-colors whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5 text-[#0752CE]" />
               <span className="sm:hidden">Nuevo</span>
@@ -436,7 +451,7 @@ export default function App() {
               type="button"
               onClick={handleManualSync}
               disabled={syncing}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3 sm:py-2 text-xs font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] disabled:opacity-60 rounded-lg shadow-xs transition-colors whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
@@ -449,11 +464,11 @@ export default function App() {
       </header>
 
       {/* Mobile Workspace Switcher */}
-      <div className="no-print md:hidden bg-white border-b border-slate-200 px-3 py-2">
-        <div className="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-lg">
+      <div className="no-print md:hidden bg-white border-b border-slate-200/80 px-3 py-2">
+        <div className="grid grid-cols-3 gap-1 bg-slate-100/90 p-1 rounded-xl">
           {[
             { id: 'pdf', label: 'PDF / PNG', icon: FileText },
-            { id: 'catalog', label: 'Catálogo', icon: Package },
+            { id: 'catalog', label: 'Inventario', icon: Package },
             { id: 'sales_note', label: 'Nota Venta', icon: ReceiptText },
           ].map((item) => {
             const Icon = item.icon;
@@ -463,9 +478,9 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setWorkspace(item.id as WorkspaceMode)}
-                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-md text-[11px] font-bold transition-colors whitespace-nowrap ${
+                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-all whitespace-nowrap ${
                   active
-                    ? 'bg-white text-[#0752CE] shadow-2xs'
+                    ? 'bg-white text-[#0752CE] shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -478,7 +493,7 @@ export default function App() {
       </div>
 
       {/* Main Single-Panel Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 sm:py-7">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
         {workspace === 'pdf' && (
           <PdfStudio
             data={data}
@@ -489,7 +504,7 @@ export default function App() {
             onDownloadImage={handleDownloadImage}
             onUpdatePdfDesign={handleUpdatePdfDesign}
             onEditProduct={(p) => setModalProduct(p)}
-            onUpdateWhatsapps={handleUpdateWhatsapps}
+            onOpenCompanySettings={() => setShowCompanyModal(true)}
             onOpenCatalog={() => setWorkspace('catalog')}
           />
         )}
@@ -510,21 +525,21 @@ export default function App() {
         )}
       </main>
 
-      {/* Clean Footer (No duplicate action buttons) */}
-      <footer className="no-print bg-slate-900 text-slate-300 border-t border-slate-800 mt-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-          <div className="flex items-center gap-3">
-            <span className="text-base font-extrabold text-white">
-              Tec<span className="text-[#FFD02C]">Ruta</span>
+      {/* Quiet SaaS Footer */}
+      <footer className="no-print bg-white border-t border-slate-200/80 text-slate-500 mt-10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="font-display text-sm font-extrabold text-slate-900">
+              Tec<span className="text-[#0752CE]">Ruta</span>
             </span>
-            <span>·</span>
-            <span>Catálogo Unificado y Generador PDF / PNG</span>
+            <span aria-hidden="true" className="text-slate-300">·</span>
+            <span>Panel Interno · Estudio PDF / PNG y Nota de Venta</span>
           </div>
           <a
             href="https://www.tecruta.com"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-[#FFD02C] font-semibold hover:underline"
+            className="inline-flex items-center gap-1 text-slate-600 hover:text-[#0752CE] font-medium transition-colors"
           >
             <span>tecruta.com</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -539,6 +554,15 @@ export default function App() {
           onClose={() => setModalProduct(undefined)}
           onSave={handleSaveProduct}
           onDelete={handleDeleteProduct}
+        />
+      )}
+
+      {/* Unified Company & WhatsApp Settings Modal */}
+      {showCompanyModal && (
+        <CompanySettingsModal
+          settings={data.settings}
+          onClose={() => setShowCompanyModal(false)}
+          onSave={handleSaveSharedCompany}
         />
       )}
 

@@ -106,25 +106,33 @@ export function ProductModal({ product, onClose, onSave, onDelete }: Props) {
       aria-modal="true"
       aria-labelledby="modal-product-title"
     >
-      <div className="bg-white border border-slate-200 rounded-xl w-full max-w-2xl overflow-hidden shadow-xl my-8">
-        <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white">
-          <div>
-            <h2 id="modal-product-title" className="text-lg font-bold tracking-tight">
-              {isNew ? 'Agregar Producto Manualmente' : 'Modificar Producto del Catálogo'}
-            </h2>
-            <p className="text-xs text-slate-300 mt-0.5">
-              {isNew
-                ? 'Se guardará localmente sin consumir créditos de la API y aparecerá en la web y el PDF.'
-                : 'Tus cambios manuales quedan protegidos incluso cuando actualices la API.'}
-            </p>
+      <div className="bg-white border border-slate-200/90 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl my-8">
+        <div className="flex items-start justify-between gap-4 px-6 py-4 bg-slate-50/85 border-b border-slate-200/80">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#0752CE] border border-blue-100 flex items-center justify-center shrink-0 mt-0.5">
+              <Package className="w-4 h-4" />
+            </div>
+            <div>
+              <h2
+                id="modal-product-title"
+                className="text-base font-display font-bold tracking-tight text-slate-950"
+              >
+                {isNew ? 'Agregar producto manualmente' : 'Modificar producto del catálogo'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isNew
+                  ? 'Se guardará localmente sin consumir créditos de la API y aparecerá en la web y el PDF.'
+                  : 'Tus cambios manuales quedan protegidos incluso cuando actualices la API.'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Cerrar modal"
-            className="p-2 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors"
+            className="p-1.5 text-slate-400 hover:text-slate-800 rounded-lg hover:bg-slate-200/60 transition-colors"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

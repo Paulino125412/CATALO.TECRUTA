@@ -5,6 +5,7 @@ import {
   clean,
   displayBrand,
   formatPhoneDisplay,
+  formatWhatsappsAsPhoneLine,
   norm,
   spec,
 } from './catalog.ts';
@@ -75,6 +76,7 @@ export type SaleNoteDocumentData = {
   paymentCondition: PaymentCondition;
   payments: SaleNotePayment[];
   autoSyncSinglePayment: boolean;
+  showIgvBreakdown?: boolean;
   notes: string;
 };
 
@@ -275,6 +277,20 @@ export function createBlankManualItem(id: string): SaleNoteItem {
   };
 }
 
+export function clampItemDiscount(item: SaleNoteItem): SaleNoteItem {
+  const qty = Math.max(0, Number.isFinite(item.quantity) ? item.quantity : 0);
+  const price = Math.max(0, Number.isFinite(item.unitPrice) ? item.unitPrice : 0);
+  const gross = round2(qty * price);
+  const rawDiscount = Math.max(0, Number.isFinite(item.discountValue) ? item.discountValue : 0);
+  const clampedValue =
+    item.discountMode === 'percent'
+      ? round2(Math.min(100, rawDiscount))
+      : round2(Math.min(gross, rawDiscount));
+
+  if (clampedValue === item.discountValue) return item;
+  return { ...item, discountValue: clampedValue };
+}
+
 export function computeItemTotals(item: SaleNoteItem): ComputedItemTotals {
   const qty = Math.max(0, Number.isFinite(item.quantity) ? item.quantity : 0);
   const price = Math.max(0, Number.isFinite(item.unitPrice) ? item.unitPrice : 0);
@@ -292,6 +308,21 @@ export function computeItemTotals(item: SaleNoteItem): ComputedItemTotals {
 
   const lineTotal = round2(Math.max(0, gross - discountAmount));
   return { gross, discountAmount, lineTotal };
+}
+
+export type IgvBreakdown = {
+  taxableBase: number;
+  igvAmount: number;
+  total: number;
+  rate: number;
+};
+
+export function computeIgvBreakdown(grandTotal: number, rate = 0.18): IgvBreakdown {
+  const safeRate = Number.isFinite(rate) && rate > 0 ? rate : 0.18;
+  const total = round2(Math.max(0, Number.isFinite(grandTotal) ? grandTotal : 0));
+  const taxableBase = round2(total / (1 + safeRate));
+  const igvAmount = round2(total - taxableBase);
+  return { taxableBase, igvAmount, total, rate: safeRate };
 }
 
 export function computeNoteTotals(
@@ -442,7 +473,9 @@ export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 
   series: string;
   correlative: number;
 } {
-  const website = settings.pdfDesign?.coverWebsite || 'tecruta.com';
+  const website = (settings.pdfDesign?.coverWebsite || '').trim() || 'tecruta.com';
+  const normalizedWebsiteUpper = website.replace(/^https?:\/\//i, '').toUpperCase();
+  const syncedWhatsappPhone = formatWhatsappsAsPhoneLine(settings.whatsapps);
   const savedProfile: SalesNoteProfile | undefined = settings.salesNoteProfile;
 
   if (savedProfile) {
@@ -451,9 +484,12 @@ export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 
         name: savedProfile.companyName || 'TECRUTA',
         ruc: savedProfile.ruc || '',
         addressLine1: savedProfile.addressLine1 || '',
-        addressLine2: savedProfile.addressLine2 ?? website.replace(/^https?:\/\//i, '').toUpperCase(),
+        addressLine2:
+          savedProfile.addressLine2 !== undefined && savedProfile.addressLine2 !== ''
+            ? savedProfile.addressLine2
+            : normalizedWebsiteUpper,
         email: savedProfile.email || '',
-        phone: savedProfile.phone ?? createDefaultCompany(settings.whatsapps, website).phone,
+        phone: syncedWhatsappPhone || savedProfile.phone || '',
       },
       defaultSeller: savedProfile.defaultSeller || '',
       series: savedProfile.series || 'NV01',
@@ -539,23 +575,26 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
   const items: SaleNoteItem[] = rawItems.slice(0, 200).map((entry, idx) => {
     const it = entry && typeof entry === 'object' ? (entry as Record<string, unknown>) : {};
     const discountMode: DiscountMode = it.discountMode === 'percent' ? 'percent' : 'amount';
-    return {
+    const quantity = Math.max(0, Math.min(100_000, round2(Number(it.quantity) || 0)));
+    const unitPrice = safeNonNegative(it.unitPrice);
+    const rawItem: SaleNoteItem = {
       id: capString(it.id, 80) || `item-${idx + 1}`,
       productId: capString(it.productId, 100) || undefined,
       sku: capString(it.sku, 60).toUpperCase(),
-      quantity: Math.max(0, Math.min(100_000, round2(Number(it.quantity) || 0))),
+      quantity,
       unit: capString(it.unit, 16).toUpperCase() || 'NIU',
       description: capString(it.description, 240),
       model: capString(it.model, 80),
       brand: capString(it.brand, 80),
       catalogPrice: safeNonNegative(it.catalogPrice),
-      unitPrice: safeNonNegative(it.unitPrice),
+      unitPrice,
       discountMode,
       discountValue:
         discountMode === 'percent'
           ? Math.min(100, safeNonNegative(it.discountValue, 100))
           : safeNonNegative(it.discountValue),
     };
+    return clampItemDiscount(rawItem);
   });
 
   const rawPayments = Array.isArray(obj.payments) ? obj.payments : [];
@@ -625,6 +664,7 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
         : [{ id: 'pay-1', method: 'Transferencia', amount: 0 }],
     autoSyncSinglePayment:
       typeof obj.autoSyncSinglePayment === 'boolean' ? obj.autoSyncSinglePayment : payments.length <= 1,
+    showIgvBreakdown: Boolean(obj.showIgvBreakdown),
     notes: capString(obj.notes, 600),
   };
 }
@@ -878,4 +918,395 @@ export function computePaymentReconciliation(
   }
   return { state: 'change', balanceDue: 0, changeAmount: diff };
 }
+
+/**
+ * Resolves automatic status transitions when split/manual payments leave a pending balance:
+ * - CANCELADO -> PARCIAL when balanceDue > 0 (and grandTotal > 0, not auto-synced)
+ * - PARCIAL -> CANCELADO when payment covers the full total again
+ * - Never overrides ANULADO or manually chosen PENDIENTE.
+ */
+export function resolvePaymentStatusTransition(
+  currentStatus: SaleNoteStatus,
+  grandTotal: number,
+  totalPaid: number,
+  autoSyncSinglePayment: boolean
+): SaleNoteStatus {
+  if (currentStatus === 'ANULADO' || round2(grandTotal) <= 0) {
+    return currentStatus;
+  }
+  const rec = computePaymentReconciliation(grandTotal, totalPaid);
+  if (!autoSyncSinglePayment && rec.state === 'due') {
+    return currentStatus === 'CANCELADO' ? 'PARCIAL' : currentStatus;
+  }
+  if ((autoSyncSinglePayment || rec.state !== 'due') && currentStatus === 'PARCIAL') {
+    return 'CANCELADO';
+  }
+  return currentStatus;
+}
+
+export function serializeSavedNotesToJson(notes: SavedSaleNote[]): string {
+  return JSON.stringify(
+    {
+      format: 'tecruta-sales-notes-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      count: notes.length,
+      notes,
+    },
+    null,
+    2
+  );
+}
+
+function escapeCsvCell(value: unknown, neutralizeFormula = true): string {
+  let str = value == null ? '' : String(value);
+  if (neutralizeFormula && /^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+const CSV_BACKUP_HEADERS = [
+  'id',
+  'numero',
+  'serie',
+  'correlativo',
+  'fecha_emision',
+  'vencimiento',
+  'estado',
+  'cliente',
+  'documento',
+  'telefono',
+  'vendedor',
+  'condicion_pago',
+  'metodos_pago',
+  'unidades',
+  'descuento',
+  'total',
+  'desglose_igv',
+  'observaciones',
+  'resumen_productos',
+  'respaldo_json',
+] as const;
+
+export function serializeSavedNotesToCsv(notes: SavedSaleNote[]): string {
+  const lines: string[] = [CSV_BACKUP_HEADERS.join(',')];
+
+  for (const entry of notes) {
+    const totals = computeNoteTotals(
+      entry.data.items,
+      entry.data.payments,
+      entry.data.autoSyncSinglePayment
+    );
+    const payments = resolveEffectivePayments(
+      entry.data.payments,
+      totals.grandTotal,
+      entry.data.autoSyncSinglePayment
+    );
+    const itemsSummary = entry.data.items
+      .map((it) => `${it.sku ? `${it.sku} ` : ''}${it.description} (x${it.quantity})`)
+      .join(' | ');
+
+    const row = [
+      escapeCsvCell(entry.id, true),
+      escapeCsvCell(formatCorrelative(entry.data.series, entry.data.correlative), true),
+      escapeCsvCell(entry.data.series, true),
+      escapeCsvCell(String(entry.data.correlative), false),
+      escapeCsvCell(entry.data.issueDateTime, true),
+      escapeCsvCell(entry.data.dueDate, true),
+      escapeCsvCell(entry.data.client.status, true),
+      escapeCsvCell(entry.data.client.name, true),
+      escapeCsvCell(entry.data.client.docNumber, true),
+      escapeCsvCell(entry.data.client.phone, true),
+      escapeCsvCell(entry.data.seller, true),
+      escapeCsvCell(entry.data.paymentCondition, true),
+      escapeCsvCell(payments.map((p) => `${p.method}:${formatAmount(p.amount)}`).join(' + '), true),
+      escapeCsvCell(String(totals.totalUnits), false),
+      escapeCsvCell(formatAmount(totals.totalDiscount), false),
+      escapeCsvCell(formatAmount(totals.grandTotal), false),
+      escapeCsvCell(entry.data.showIgvBreakdown ? 'SI' : 'NO', false),
+      escapeCsvCell(entry.data.notes, true),
+      escapeCsvCell(itemsSummary, true),
+      escapeCsvCell(JSON.stringify(entry), false),
+    ];
+    lines.push(row.join(','));
+  }
+
+  return `\uFEFF${lines.join('\r\n')}`;
+}
+
+export function parseCsvRows(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some((c) => c.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+
+  row.push(cell);
+  if (row.some((c) => c.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+function unescapeFormulaPrefix(value: string): string {
+  if (value.startsWith("'") && value.length > 1 && /^[=+\-@\t\r]/.test(value[1])) {
+    return value.slice(1);
+  }
+  return value;
+}
+
+function coerceImportedCandidate(raw: unknown, fallbackIndex: number): SavedSaleNote | null {
+  const direct = sanitizeSavedSaleNote(raw);
+  if (direct) return direct;
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const dataCandidate = obj.data && typeof obj.data === 'object' ? obj.data : obj;
+  const sanitizedData = sanitizeSaleNoteData(dataCandidate);
+  if (!sanitizedData) return null;
+
+  const nowIso = new Date().toISOString();
+  const safeId = isValidNoteId(obj.id)
+    ? obj.id
+    : `sn_imp_${Date.now()}_${fallbackIndex + 1}`;
+  return {
+    id: safeId,
+    createdAt: capString(obj.createdAt, 40) || nowIso,
+    updatedAt: capString(obj.updatedAt, 40) || nowIso,
+    data: sanitizedData,
+  };
+}
+
+export type ParsedNotesImport = {
+  notes: SavedSaleNote[];
+  skipped: number;
+  format: 'json' | 'csv';
+};
+
+export function parseImportedSalesNotes(rawText: string, filename = ''): ParsedNotesImport {
+  const trimmed = rawText.replace(/^\uFEFF/, '').trim();
+  if (!trimmed) {
+    throw new Error('El archivo está vacío.');
+  }
+
+  const lowerName = filename.toLowerCase();
+  const looksLikeJson =
+    lowerName.endsWith('.json') || trimmed.startsWith('{') || trimmed.startsWith('[');
+
+  if (looksLikeJson) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      throw new Error('El archivo JSON no tiene un formato válido.');
+    }
+
+    let rawList: unknown[] = [];
+    if (Array.isArray(parsed)) {
+      rawList = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const container = parsed as Record<string, unknown>;
+      if (Array.isArray(container.notes)) {
+        rawList = container.notes;
+      } else if (container.data || container.series || container.items) {
+        rawList = [container];
+      }
+    }
+
+    if (rawList.length === 0) {
+      throw new Error('No se encontraron notas de venta válidas dentro del archivo JSON.');
+    }
+
+    const notes: SavedSaleNote[] = [];
+    let skipped = 0;
+    rawList.slice(0, 500).forEach((entry, idx) => {
+      const valid = coerceImportedCandidate(entry, idx);
+      if (valid) notes.push(valid);
+      else skipped += 1;
+    });
+
+    if (notes.length === 0) {
+      throw new Error('Ningún registro del JSON corresponde a una Nota de Venta válida.');
+    }
+    return { notes: sortSavedNotesNewestFirst(notes), skipped, format: 'json' };
+  }
+
+  // CSV parsing
+  const rows = parseCsvRows(trimmed);
+  if (rows.length < 2) {
+    throw new Error('El archivo CSV debe incluir encabezados y al menos una nota de venta.');
+  }
+
+  const headers = rows[0].map((h) => norm(h));
+  const headerIndex = (names: string[]): number =>
+    headers.findIndex((h) => names.includes(h));
+
+  const jsonCol = headerIndex(['respaldo_json', 'backup_json', 'json']);
+  const idCol = headerIndex(['id']);
+  const serieCol = headerIndex(['serie', 'series']);
+  const corrCol = headerIndex(['correlativo', 'correlative']);
+  const numCol = headerIndex(['numero', 'number']);
+  const issueCol = headerIndex(['fecha_emision', 'issuedatetime']);
+  const dueCol = headerIndex(['vencimiento', 'duedate']);
+  const statusCol = headerIndex(['estado', 'status']);
+  const clientCol = headerIndex(['cliente', 'client']);
+  const docCol = headerIndex(['documento', 'dni', 'ruc', 'docnumber']);
+  const phoneCol = headerIndex(['telefono', 'phone']);
+  const sellerCol = headerIndex(['vendedor', 'seller']);
+  const condCol = headerIndex(['condicion_pago', 'condicion', 'paymentcondition']);
+  const methodCol = headerIndex(['metodos_pago', 'metodo_pago', 'paymentmethod']);
+  const totalCol = headerIndex(['total', 'grandtotal']);
+  const igvCol = headerIndex(['desglose_igv', 'showigvbreakdown']);
+  const notesCol = headerIndex(['observaciones', 'notes']);
+  const summaryCol = headerIndex(['resumen_productos', 'productos', 'items']);
+
+  const notes: SavedSaleNote[] = [];
+  let skipped = 0;
+
+  for (let i = 1; i < Math.min(rows.length, 501); i++) {
+    const r = rows[i];
+    const getCol = (idx: number) => (idx >= 0 && idx < r.length ? unescapeFormulaPrefix(r[idx].trim()) : '');
+
+    if (jsonCol >= 0) {
+      const rawJson = getCol(jsonCol);
+      if (rawJson) {
+        try {
+          const parsedRow = JSON.parse(rawJson);
+          const coerced = coerceImportedCandidate(parsedRow, i);
+          if (coerced) {
+            notes.push(coerced);
+            continue;
+          }
+        } catch {
+          // Fall through to flat column reconstruction
+        }
+      }
+    }
+
+    const docStr = getCol(numCol);
+    const docMatch = docStr.match(/^([A-Za-z0-9]+)-(\d+)$/);
+    const series = getCol(serieCol) || (docMatch ? docMatch[1] : 'NV01');
+    const correlative = Number(getCol(corrCol) || (docMatch ? docMatch[2] : i));
+    const totalVal = Math.max(0, Number(getCol(totalCol).replace(/[^\d.]/g, '')) || 0);
+    const summaryText = getCol(summaryCol) || 'PRODUCTOS IMPORTADOS (CSV)';
+    const firstMethodRaw = getCol(methodCol).split('+')[0]?.split(':')[0]?.trim() || 'Transferencia';
+    const showIgvRaw = norm(getCol(igvCol));
+
+    const candidate = coerceImportedCandidate(
+      {
+        id: getCol(idCol) || undefined,
+        data: {
+          series,
+          correlative,
+          company: createDefaultCompany(),
+          client: {
+            ...createDefaultClient(),
+            name: getCol(clientCol),
+            docNumber: getCol(docCol),
+            phone: getCol(phoneCol),
+            status: getCol(statusCol).toUpperCase() || 'CANCELADO',
+          },
+          issueDateTime: getCol(issueCol) || undefined,
+          dueDate: getCol(dueCol) || undefined,
+          seller: getCol(sellerCol),
+          items:
+            totalVal > 0 || summaryText
+              ? [
+                  {
+                    id: `item-csv-${i}`,
+                    sku: 'CSV',
+                    quantity: 1,
+                    unit: 'NIU',
+                    description: summaryText.slice(0, 240),
+                    model: '',
+                    brand: 'TECRUTA',
+                    catalogPrice: totalVal,
+                    unitPrice: totalVal,
+                    discountMode: 'amount',
+                    discountValue: 0,
+                  },
+                ]
+              : [],
+          paymentCondition: getCol(condCol) || 'Contado',
+          payments: [{ id: `pay-csv-${i}`, method: firstMethodRaw, amount: totalVal }],
+          autoSyncSinglePayment: true,
+          showIgvBreakdown: showIgvRaw === 'si' || showIgvRaw === 'true' || showIgvRaw === '1',
+          notes: getCol(notesCol),
+        },
+      },
+      i
+    );
+
+    if (candidate) notes.push(candidate);
+    else skipped += 1;
+  }
+
+  if (notes.length === 0) {
+    throw new Error('No se encontraron filas válidas de Nota de Venta en el archivo CSV.');
+  }
+
+  return { notes: sortSavedNotesNewestFirst(notes), skipped, format: 'csv' };
+}
+
+export function mergeImportedSavedNotes(
+  existing: SavedSaleNote[],
+  incoming: SavedSaleNote[]
+): { merged: SavedSaleNote[]; added: number; updated: number } {
+  const byId = new Map<string, SavedSaleNote>();
+  for (const n of existing) {
+    byId.set(n.id, n);
+  }
+  let added = 0;
+  let updated = 0;
+  for (const note of incoming) {
+    if (byId.has(note.id)) {
+      updated += 1;
+    } else {
+      added += 1;
+    }
+    byId.set(note.id, note);
+  }
+  return {
+    merged: sortSavedNotesNewestFirst(Array.from(byId.values())),
+    added,
+    updated,
+  };
+}
+
 

@@ -1,5 +1,6 @@
 import {
   type SaleNoteDocumentData,
+  computeIgvBreakdown,
   computeItemTotals,
   computeNoteTotals,
   computePaymentReconciliation,
@@ -96,6 +97,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     note.autoSyncSinglePayment
   );
   const reconciliation = computePaymentReconciliation(totals.grandTotal, totals.totalPaid);
+  const igv = note.showIgvBreakdown ? computeIgvBreakdown(totals.grandTotal) : null;
 
   // --- 1. CLASSIC IMPROVED HEADER (Pure Black & White) ---
   let leftY = 16;
@@ -190,9 +192,9 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   ];
 
   const leftLabelW = 24;
-  const leftValW = 76;
-  const rightMetaX = marginX + 106;
-  const rightLabelW = 32;
+  const leftValW = 72;
+  const rightMetaX = marginX + 102;
+  const rightLabelW = 31;
   const rightValW = rightEdge - (rightMetaX + rightLabelW);
 
   let leftMetaY = y;
@@ -212,20 +214,25 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     setFont(false, 8.2, darkGray);
     doc.text(lbl, rightMetaX, rightMetaY);
     setFont(false, 8.3, black);
-    const valLines = doc.splitTextToSize(val, rightValW);
-    doc.text(valLines, rightMetaX + rightLabelW, rightMetaY);
-    rightMetaY += Math.max(1, valLines.length) * 3.9 + 1.1;
+    const isSingleLineDate = lbl === 'Fecha de emisión:' || lbl === 'Fecha Vencimiento:';
+    if (isSingleLineDate) {
+      doc.text(val, rightEdge, rightMetaY, { align: 'right' });
+      rightMetaY += 3.9 + 1.1;
+    } else {
+      const valLines = doc.splitTextToSize(val, rightValW);
+      doc.text(valLines, rightMetaX + rightLabelW, rightMetaY);
+      rightMetaY += Math.max(1, valLines.length) * 3.9 + 1.1;
+    }
   }
 
   y = Math.max(leftMetaY, rightMetaY) + 3.5;
 
-  // --- 3. IMPROVED CLASSIC 9-COLUMN TABLE (Monochrome) ---
+  // --- 3. IMPROVED CLASSIC 8-COLUMN TABLE (Monochrome, without redundant MODELO) ---
   const columns = [
-    { key: 'sku', label: 'COD.', width: 25, align: 'left' as const },
+    { key: 'sku', label: 'COD.', width: 30, align: 'left' as const },
     { key: 'qty', label: 'CANT.', width: 11, align: 'center' as const },
     { key: 'unit', label: 'UND.', width: 11, align: 'center' as const },
-    { key: 'desc', label: 'DESCRIPCIÓN', width: 49, align: 'left' as const },
-    { key: 'model', label: 'MODELO', width: 23, align: 'left' as const },
+    { key: 'desc', label: 'DESCRIPCIÓN', width: 67, align: 'left' as const },
     { key: 'brand', label: 'MARCA', width: 18, align: 'left' as const },
     { key: 'price', label: 'P.UNIT', width: 16, align: 'right' as const },
     { key: 'dto', label: 'DTO.', width: 13, align: 'right' as const },
@@ -284,22 +291,12 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
         (item.description || 'PRODUCTO').toUpperCase(),
         columns[3].width - 2.2
       );
-      const modelLines = doc.splitTextToSize(
-        (item.model || '-').toUpperCase(),
-        columns[4].width - 2.2
-      );
       const brandLines = doc.splitTextToSize(
         (item.brand || '-').toUpperCase(),
-        columns[5].width - 2.2
+        columns[4].width - 2.2
       );
 
-      const maxLines = Math.max(
-        1,
-        skuLines.length,
-        descLines.length,
-        modelLines.length,
-        brandLines.length
-      );
+      const maxLines = Math.max(1, skuLines.length, descLines.length, brandLines.length);
       const rowHeight = maxLines * 3.6 + 3.4;
 
       if (y + rowHeight > pageBottomLimit) {
@@ -330,24 +327,23 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
       doc.text(descLines, colPositions[3] + 1.2, textBaseline);
 
       setFont(false, 7.1, darkGray);
-      doc.text(modelLines, colPositions[4] + 1.2, textBaseline);
-      doc.text(brandLines, colPositions[5] + 1.2, textBaseline);
+      doc.text(brandLines, colPositions[4] + 1.2, textBaseline);
 
       setFont(false, 7.5, black);
-      doc.text(formatAmount(item.unitPrice), colPositions[6] + columns[6].width - 1.2, textBaseline, {
+      doc.text(formatAmount(item.unitPrice), colPositions[5] + columns[5].width - 1.2, textBaseline, {
         align: 'right',
       });
 
       setFont(computed.discountAmount > 0, 7.4, computed.discountAmount > 0 ? black : midGray);
       doc.text(
         computed.discountAmount > 0 ? `-${formatAmount(computed.discountAmount)}` : '0.00',
-        colPositions[7] + columns[7].width - 1.2,
+        colPositions[6] + columns[6].width - 1.2,
         textBaseline,
         { align: 'right' }
       );
 
       setFont(true, 7.6, black);
-      doc.text(formatAmount(computed.lineTotal), colPositions[8] + columns[8].width - 1.2, textBaseline, {
+      doc.text(formatAmount(computed.lineTotal), colPositions[7] + columns[7].width - 1.2, textBaseline, {
         align: 'right',
       });
 
@@ -436,6 +432,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   const sumW = 70;
   const sumX = rightEdge - sumW;
   let sumCursorY = blockStartY + 3.2;
+  const hasLinesAboveTotal = totals.totalDiscount > 0 || Boolean(igv);
 
   if (totals.totalDiscount > 0) {
     setFont(false, 8.2, darkGray);
@@ -444,7 +441,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     doc.text(`S/ ${formatAmount(totals.subtotalGross)}`, rightEdge - 2, sumCursorY, {
       align: 'right',
     });
-    sumCursorY += 4.8;
+    sumCursorY += 4.6;
 
     setFont(false, 8.2, black);
     doc.text('Descuento total:', sumX + 2, sumCursorY);
@@ -452,9 +449,35 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     doc.text(`- S/ ${formatAmount(totals.totalDiscount)}`, rightEdge - 2, sumCursorY, {
       align: 'right',
     });
-    sumCursorY += 3.5;
-  } else {
+    sumCursorY += 4.6;
+  }
+
+  if (igv) {
+    if (totals.totalDiscount > 0) {
+      drawDashedLine(sumX + 2, sumCursorY - 2.6, rightEdge - 2, sumCursorY - 2.6, lightRule, 0.22);
+      sumCursorY += 1.2;
+    }
+    setFont(false, 8.2, darkGray);
+    doc.text('Op. Gravada:', sumX + 2, sumCursorY);
+    setFont(true, 8.3, black);
+    doc.text(`S/ ${formatAmount(igv.taxableBase)}`, rightEdge - 2, sumCursorY, {
+      align: 'right',
+    });
+    sumCursorY += 4.6;
+
+    setFont(false, 8.2, darkGray);
+    doc.text('IGV (18%):', sumX + 2, sumCursorY);
+    setFont(true, 8.3, black);
+    doc.text(`S/ ${formatAmount(igv.igvAmount)}`, rightEdge - 2, sumCursorY, {
+      align: 'right',
+    });
+    sumCursorY += 4.2;
+  }
+
+  if (!hasLinesAboveTotal) {
     sumCursorY = blockStartY;
+  } else {
+    sumCursorY -= 1;
   }
 
   const totalBarH = 9.5;

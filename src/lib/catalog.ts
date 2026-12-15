@@ -120,6 +120,7 @@ export type PdfDesignSettings = {
   specsStyle: 'boxed_rows' | 'clean_inline';
   showPrices: boolean;
   currencySymbol: string;
+  exchangeRate?: number;
   showComparePrice: boolean;
   showDiscountBadge: boolean;
   showVariantsList: boolean;
@@ -295,6 +296,7 @@ export const defaultPdfDesign: PdfDesignSettings = {
   specsStyle: 'boxed_rows',
   showPrices: true,
   currencySymbol: 'S/',
+  exchangeRate: 3.75,
   showComparePrice: true,
   showDiscountBadge: true,
   showVariantsList: true,
@@ -385,6 +387,9 @@ export function imageSource(p: Product): string {
   if (knownImages[p.id] && knownImages[p.id] === p.image) {
     return '/product-images/' + p.id + '.jpg';
   }
+  if (/^https?:\/\//i.test(p.image) && p.id) {
+    return '/api/image?id=' + encodeURIComponent(p.id);
+  }
   return p.image;
 }
 
@@ -409,6 +414,58 @@ export function norm(s: unknown): string {
 
 export const money = (n: number, symbol = 'S/'): string =>
   `${symbol} ${Number(n || 0).toFixed(2)}`;
+
+export const DEFAULT_EXCHANGE_RATE = 3.75;
+
+export function isUsdCurrency(currencySymbol?: string): boolean {
+  const s = (currencySymbol || '').trim().toUpperCase();
+  return s === 'US$' || s === 'USD' || s.startsWith('US$');
+}
+
+export function resolveExchangeRate(rate?: number): number {
+  const n = Number(rate);
+  if (!Number.isFinite(n) || n <= 0) return DEFAULT_EXCHANGE_RATE;
+  return n;
+}
+
+export function convertCatalogPrice(
+  pricePen: number,
+  cfg?: Pick<PdfDesignSettings, 'currencySymbol' | 'exchangeRate'>
+): number {
+  const base = Number(pricePen || 0);
+  if (isUsdCurrency(cfg?.currencySymbol)) {
+    return base / resolveExchangeRate(cfg?.exchangeRate);
+  }
+  return base;
+}
+
+export function formatCatalogPrice(
+  pricePen: number,
+  cfg?: Pick<PdfDesignSettings, 'currencySymbol' | 'exchangeRate'>
+): string {
+  const sym = cfg?.currencySymbol || 'S/';
+  return money(convertCatalogPrice(pricePen, cfg), sym);
+}
+
+export function syncFooterCurrencyText(
+  footerText: string | undefined,
+  currencySymbol: string
+): string {
+  const raw =
+    typeof footerText === 'string' && footerText.trim().length > 0
+      ? footerText
+      : defaultPdfDesign.footerCenterText;
+  if (isUsdCurrency(currencySymbol)) {
+    return raw.replace(
+      /Precios en Soles(?:\s*\([^)]*\))?/i,
+      'Precios en Dólares (US$)'
+    );
+  }
+  return raw.replace(
+    /Precios en D[oó]lares(?:\s*\([^)]*\))?/i,
+    'Precios en Soles (S/)'
+  );
+}
 
 export const productUrl = (p: Product): string =>
   p.slug.startsWith('http')
@@ -1559,6 +1616,70 @@ export function resolveCardDescriptionAndSpecs(
   };
 }
 
+const REDUNDANT_API_SPEC_KEY_RE = /^(marca|fabricante|modelo)$/;
+
+/**
+ * Cleans technical specifications coming from the external TecRuta API:
+ * - Strips trailing colons (:) and extra whitespace from labels
+ * - Removes redundant Marca / Fabricante / Modelo keys (already shown in product metadata)
+ * - Deduplicates repeated normalized specification keys while preserving order
+ */
+export function cleanApiSpecifications(
+  specs: Product['specifications']
+): { label: string; value: string }[] {
+  if (!Array.isArray(specs) || specs.length === 0) return [];
+  const cleaned: { label: string; value: string }[] = [];
+  const seenLabels = new Set<string>();
+
+  for (const item of specs) {
+    if (!item || typeof item !== 'object') continue;
+    const rawLabel = clean(item.label).replace(/:+\s*$/, '').trim();
+    const rawValue = clean(item.value);
+    if (!rawLabel || !rawValue) continue;
+
+    const normalizedKey = norm(rawLabel);
+    if (REDUNDANT_API_SPEC_KEY_RE.test(normalizedKey)) continue;
+    if (seenLabels.has(normalizedKey)) continue;
+
+    seenLabels.add(normalizedKey);
+    cleaned.push({ label: rawLabel, value: rawValue });
+  }
+
+  return cleaned;
+}
+
+/**
+ * Formats a concise Spanish toast summary for a completed API catalog sync.
+ */
+export function formatSyncSummaryToast(
+  summary: SyncSummary | undefined,
+  totalProducts: number
+): string {
+  if (!summary) {
+    return `Catálogo sincronizado y guardado (${totalProducts} productos).`;
+  }
+  const parts: string[] = [];
+  parts.push(summary.added === 1 ? '1 producto nuevo' : `${summary.added} productos nuevos`);
+  parts.push(
+    summary.updated === 1 ? '1 actualizado' : `${summary.updated} actualizados`
+  );
+  if (summary.stockChanges > 0) {
+    parts.push(
+      summary.stockChanges === 1
+        ? '1 cambio de stock'
+        : `${summary.stockChanges} cambios de stock`
+    );
+  }
+  if (summary.preservedManual > 0) {
+    parts.push(
+      summary.preservedManual === 1
+        ? '1 manual conservado'
+        : `${summary.preservedManual} manuales conservados`
+    );
+  }
+  return `Sincronización completada (${totalProducts} productos): ${parts.join(', ')}.`;
+}
+
 /**
  * Merges fresh products from the external TecRuta API with existing manual products
  * and manually edited overrides so manual work is never lost on API sync.
@@ -1575,7 +1696,11 @@ export function mergeApiWithManualProducts(
   let stockChanges = 0;
 
   const mergedApi = apiProducts.map((rawIncoming) => {
-    const incoming = sanitizeProduct(rawIncoming);
+    const sanitizedIncoming = sanitizeProduct(rawIncoming);
+    const incoming: Product = {
+      ...sanitizedIncoming,
+      specifications: cleanApiSpecifications(sanitizedIncoming.specifications),
+    };
     const prev = existingMap.get(incoming.id);
     if (!prev) {
       added++;
@@ -1636,4 +1761,138 @@ export function filterCardsForPicker(
     return haystack.includes(q);
   });
 }
+
+export type SharedCompanyConfig = {
+  companyName: string;
+  ruc: string;
+  addressLine1: string;
+  website: string;
+  email: string;
+  whatsapps: string[];
+  defaultSeller: string;
+};
+
+export function parseWhatsappListInput(raw: string): string[] {
+  return validWhatsapps(
+    raw
+      .split(/[,;\n/]+/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+  );
+}
+
+export function formatWhatsappsAsPhoneLine(whatsapps: string[]): string {
+  return validWhatsapps(whatsapps)
+    .map((p) => formatPhoneDisplay(p))
+    .join(' / ');
+}
+
+export function extractSharedCompanyConfig(settings: Settings): SharedCompanyConfig {
+  const profile = settings.salesNoteProfile;
+  const activePhones = validWhatsapps(settings.whatsapps);
+  const website = (
+    settings.pdfDesign?.coverWebsite ||
+    profile?.addressLine2 ||
+    'tecruta.com'
+  )
+    .trim()
+    .replace(/^https?:\/\//i, '');
+
+  return {
+    companyName: (profile?.companyName || 'TECRUTA').trim() || 'TECRUTA',
+    ruc: (profile?.ruc || '').trim(),
+    addressLine1: (profile?.addressLine1 || '').trim(),
+    website: website || 'tecruta.com',
+    email: (profile?.email || '').trim(),
+    whatsapps: activePhones,
+    defaultSeller: (profile?.defaultSeller || '').trim(),
+  };
+}
+
+export function applySharedCompanySettings(
+  currentSettings: Settings,
+  input: SharedCompanyConfig
+): Settings {
+  const cleanedWhatsapps = validWhatsapps(input.whatsapps);
+  const cleanedWebsite =
+    input.website.trim().replace(/^https?:\/\//i, '') || 'tecruta.com';
+  const prevProfile = currentSettings.salesNoteProfile;
+  const phoneLine = formatWhatsappsAsPhoneLine(cleanedWhatsapps);
+
+  const nextProfile: SalesNoteProfile = {
+    companyName: input.companyName.trim() || 'TECRUTA',
+    ruc: input.ruc.trim(),
+    addressLine1: input.addressLine1.trim(),
+    addressLine2: cleanedWebsite.toUpperCase(),
+    email: input.email.trim(),
+    phone: phoneLine,
+    defaultSeller: input.defaultSeller.trim(),
+    series: prevProfile?.series || 'NV01',
+    correlative: Math.max(1, Math.floor(Number(prevProfile?.correlative) || 1)),
+  };
+
+  return {
+    ...currentSettings,
+    whatsapps: cleanedWhatsapps,
+    pdfDesign: {
+      ...currentSettings.pdfDesign,
+      coverWebsite: cleanedWebsite,
+    },
+    salesNoteProfile: nextProfile,
+  };
+}
+
+export type CatalogMetrics = {
+  totalSkus: number;
+  inStockSkus: number;
+  outOfStockSkus: number;
+  hiddenOrPricelessSkus: number;
+  inStockCards: number;
+  scopedCardsCount: number;
+  scopedSkusCount: number;
+};
+
+export function computeCatalogMetrics(
+  products: Product[],
+  settings: Settings,
+  scopedCards?: Card[]
+): CatalogMetrics {
+  const allInStockCards = cardsFor(products, settings, false);
+  const inStockSkus = allInStockCards.reduce((sum, c) => sum + c.variants.length, 0);
+  const outOfStockSkus = products.filter((p) => (Number(p.stock) || 0) <= 0).length;
+  const hiddenSet = new Set(settings.hiddenIds || []);
+  const hiddenOrPricelessSkus = products.filter(
+    (p) => (Number(p.stock) || 0) > 0 && ((Number(p.price) || 0) <= 0 || hiddenSet.has(p.id))
+  ).length;
+  const activeScopedCards = scopedCards ?? allInStockCards;
+  const scopedSkusCount = activeScopedCards.reduce((sum, c) => sum + c.variants.length, 0);
+
+  return {
+    totalSkus: products.length,
+    inStockSkus,
+    outOfStockSkus,
+    hiddenOrPricelessSkus,
+    inStockCards: allInStockCards.length,
+    scopedCardsCount: activeScopedCards.length,
+    scopedSkusCount,
+  };
+}
+
+export function formatCoverCountBadge(
+  cardsCount: number,
+  skusCount: number
+): {
+  primary: string;
+  secondary: string;
+  inline: string;
+} {
+  const fichaWord = cardsCount === 1 ? 'ficha' : 'fichas';
+  const skuWord = skusCount === 1 ? 'SKU en stock' : 'SKUs en stock';
+  return {
+    primary: `${cardsCount} ${fichaWord}`,
+    secondary: `${skusCount} ${skuWord}`,
+    inline: `${cardsCount} ${fichaWord} · ${skusCount} SKUs`,
+  };
+}
+
 

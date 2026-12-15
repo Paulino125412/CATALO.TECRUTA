@@ -8,7 +8,8 @@ import {
   cardsFor,
   sections,
   samePrice,
-  money,
+  formatCatalogPrice,
+  syncFooterCurrencyText,
   label,
   productUrl,
   whatsapp,
@@ -24,6 +25,7 @@ import {
   resolveEffectiveCoverCopy,
   resolveImageExportCards,
   resolveCardDescriptionAndSpecs,
+  formatCoverCountBadge,
 } from './catalog';
 
 export type Raster = { data: string; width: number; height: number };
@@ -226,6 +228,7 @@ export async function createCatalogPdf(
   const scaleMult =
     pdfCfg.fontScale === 'extra_large' ? 1.15 : pdfCfg.fontScale === 'large' ? 1.07 : 1.0;
   const cur = pdfCfg.currencySymbol || 'S/';
+  const fmtPrice = (amountPen: number) => formatCatalogPrice(amountPen, pdfCfg);
   const activePhones = validWhatsapps(s.whatsapps);
 
   const rawCards = cardsFor(data.products, s, pdfCfg.includeOutOfStock);
@@ -544,7 +547,7 @@ export async function createCatalogPdf(
       const mainPhone = activePhones[0] || '970855278';
       return whatsapp(
         mainPhone,
-        `Hola ${pdfCfg.coverBrandPrefix}${pdfCfg.coverBrandAccent}, me interesa el producto: ${p.name} (SKU: ${p.sku}) - ${money(p.price, cur)}`
+        `Hola ${pdfCfg.coverBrandPrefix}${pdfCfg.coverBrandAccent}, me interesa el producto: ${p.name} (SKU: ${p.sku}) - ${fmtPrice(p.price)}`
       );
     }
     return productUrl(p);
@@ -701,7 +704,7 @@ export async function createCatalogPdf(
             rect(bx + 10, by + boxH - 36, boxW - 20, 26, pal.rowAlt, 7);
             paragraph(prod.brand + ' · ' + prod.name, bx + 16, by + boxH - 20, boxW - 84, 7.2, pal.ink, 1, true);
             if (pdfCfg.showPrices) {
-              text(money(prod.price, cur), bx + boxW - 64, by + boxH - 20, 8.2, pal.accent, true);
+              text(fmtPrice(prod.price), bx + boxW - 64, by + boxH - 20, 8.2, pal.accent, true);
             }
           }
           doc.link(bx, by, boxW, boxH, { url: resolveProductActionUrl(prod) });
@@ -725,10 +728,11 @@ export async function createCatalogPdf(
           false,
           1.25
         );
-        const totalVariants = allCards.reduce((n, c) => n + c.variants.length, 0);
-        rect(818, cardY + 12, 88, 32, pal.accent, 8);
-        text(`${totalVariants} items`, 830, cardY + 26, 9, '#FFFFFF', true);
-        text('Disponibles', 830, cardY + 38, 7.3, '#DBEAFE');
+        const scopedVariants = cards.reduce((n, c) => n + c.variants.length, 0);
+        const coverBadge = formatCoverCountBadge(cards.length, scopedVariants);
+        rect(798, cardY + 11, 108, 34, pal.accent, 8);
+        text(coverBadge.primary, 808, cardY + 25, 9, '#FFFFFF', true);
+        text(coverBadge.secondary, 808, cardY + 37, 7.2, '#DBEAFE');
       }
     } else if (pdfCfg.coverStyle === 'hero_single') {
       const heroProd = showcaseProducts[0] || data.products[0];
@@ -757,7 +761,7 @@ export async function createCatalogPdf(
         paragraph(heroProd.name, 582, 392, 212, 11, pal.ink, 2, true);
         if (pdfCfg.showPrices) {
           rect(802, 370, 86, 38, pal.accent, 8);
-          text(money(heroProd.price, cur), 812, 394, 12.2, '#FFFFFF', true);
+          text(fmtPrice(heroProd.price), 812, 394, 12.2, '#FFFFFF', true);
         }
         doc.link(546, 62, 372, 376, { url: resolveProductActionUrl(heroProd) });
       }
@@ -840,8 +844,8 @@ export async function createCatalogPdf(
     );
     const sectionCountLabel =
       sectionProductsCount === sectionCards.length
-        ? `${sectionCards.length} ${sectionCards.length === 1 ? 'producto' : 'productos'}`
-        : `${sectionCards.length} ${sectionCards.length === 1 ? 'ficha' : 'fichas'} (${sectionProductsCount} productos)`;
+        ? `${sectionCards.length} ${sectionCards.length === 1 ? 'ficha' : 'fichas'} (${sectionProductsCount} ${sectionProductsCount === 1 ? 'SKU' : 'SKUs'})`
+        : `${sectionCards.length} ${sectionCards.length === 1 ? 'ficha' : 'fichas'} (${sectionProductsCount} SKUs)`;
 
     if (pdfCfg.showCategoryDividers) {
       startPage(title, sub);
@@ -1034,12 +1038,12 @@ export async function createCatalogPdf(
       if (pdfCfg.showPrices) {
         rect(x + 14, baseY + 4, 210, 56, pal.rowAlt, 8, pal.accent, 0.85);
         text('PRECIO OFICIAL', x + 26, baseY + 20, 7.6, pal.muted, true);
-        text(money(p.price, cur), x + 26, baseY + 47, 21.5, pal.accent, true);
+        text(fmtPrice(p.price), x + 26, baseY + 47, 21.5, pal.accent, true);
 
         if (pdfCfg.showComparePrice && p.compareAtPrice && p.compareAtPrice > p.price) {
           const pct = Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100);
           text(
-            `Antes ${money(p.compareAtPrice, cur)}${pct >= 5 ? ` · Ahorras ${pct}%` : ''}`,
+            `Antes ${fmtPrice(p.compareAtPrice)}${pct >= 5 ? ` · Ahorras ${pct}%` : ''}`,
             x + 14,
             baseY + 75,
             8.8,
@@ -1078,7 +1082,7 @@ export async function createCatalogPdf(
     if (uniform && pdfCfg.showPrices) {
       rect(x + 14, baseY + 4, 152, 68, pal.accent, 8);
       text('PRECIO POR OPCIÓN', x + 24, baseY + 22, 7.8, '#DBEAFE', true);
-      text(money(p.price, cur), x + 24, baseY + 50, 20, '#FFFFFF', true);
+      text(fmtPrice(p.price), x + 24, baseY + 50, 20, '#FFFFFF', true);
       text(`${n} opciones disponibles`, x + 24, baseY + 64, 7.8, '#E2E8F0');
 
       const visible = c.variants.slice(0, 4);
@@ -1112,7 +1116,7 @@ export async function createCatalogPdf(
           text(metaParts.join(' · '), x + 22, yy + 22, 7.2, pal.muted);
         }
         if (pdfCfg.showPrices) {
-          text(money(v.price, cur), x + 280, yy + 17, 11.5, pal.accent, true);
+          text(fmtPrice(v.price), x + 280, yy + 17, 11.5, pal.accent, true);
         }
         if (pdfCfg.showCardActionButton) {
           text('ABRIR >', x + 382, yy + 17, 8, pal.accent, true);
@@ -1155,9 +1159,9 @@ export async function createCatalogPdf(
     if (pdfCfg.showPrices) {
       rect(rightX, y + 14, rightW, 48, pal.rowAlt, 8, pal.accent, 0.85);
       text('PRECIO OFICIAL', rightX + 14, y + 29, 7.5, pal.muted, true);
-      text(money(p.price, cur), rightX + 14, y + 51, 20, pal.accent, true);
+      text(fmtPrice(p.price), rightX + 14, y + 51, 20, pal.accent, true);
       if (pdfCfg.showComparePrice && p.compareAtPrice && p.compareAtPrice > p.price) {
-        text(`Antes ${money(p.compareAtPrice, cur)}`, rightX + 150, y + 48, 8.4, pal.badgeText, true);
+        text(`Antes ${fmtPrice(p.compareAtPrice)}`, rightX + 150, y + 48, 8.4, pal.badgeText, true);
       }
     }
     if (pdfCfg.showVariantsList && c.variants.length > 1) {
@@ -1166,7 +1170,7 @@ export async function createCatalogPdf(
         rect(rightX, vy, rightW, 24, i % 2 === 0 ? pal.rowAlt : '#FFFFFF', 5, '#CBD5E1');
         paragraph(label(v, c.labels), rightX + 8, vy + 15, 175, 8.0, pal.ink, 1, true);
         if (pdfCfg.showPrices) {
-          text(money(v.price, cur), rightX + 188, vy + 15, 8.5, pal.accent, true);
+          text(fmtPrice(v.price), rightX + 188, vy + 15, 8.5, pal.accent, true);
         }
         doc.link(rightX, vy, rightW, 24, { url: resolveProductActionUrl(v) });
       });
@@ -1222,7 +1226,7 @@ export async function createCatalogPdf(
     if (pdfCfg.showPrices) {
       rect(x + 14, bottomY, 134, 46, pal.rowAlt, 7, pal.accent, 0.85);
       text('PRECIO', x + 24, bottomY + 15, 7, pal.muted, true);
-      text(money(p.price, cur), x + 24, bottomY + 35, 15, pal.accent, true);
+      text(fmtPrice(p.price), x + 24, bottomY + 35, 15, pal.accent, true);
     }
     if (pdfCfg.showCardActionButton) {
       button(
@@ -1294,8 +1298,8 @@ export async function createCatalogPdf(
       rect(rightX, baseY, rightW, 46, pal.rowAlt, 8, pal.accent, 0.85);
       text(
         uniform
-          ? `PRECIO OFICIAL: ${money(p.price, cur)}`
-          : `DESDE ${money(Math.min(...c.variants.map((v) => v.price)), cur)}`,
+          ? `PRECIO OFICIAL: ${fmtPrice(p.price)}`
+          : `DESDE ${fmtPrice(Math.min(...c.variants.map((v) => v.price)))}`,
         rightX + 18,
         baseY + 29,
         17,
@@ -1327,7 +1331,7 @@ export async function createCatalogPdf(
         paragraph(label(v, c.labels), vx + 10, vy + 12, 228, 8.8, pal.ink, 1, true);
         const meta = [
           pdfCfg.showSku && v.sku ? `SKU: ${v.sku}` : '',
-          pdfCfg.showPrices ? money(v.price, cur) : '',
+          pdfCfg.showPrices ? fmtPrice(v.price) : '',
         ]
           .filter(Boolean)
           .join(' · ');
@@ -1365,7 +1369,7 @@ export async function createCatalogPdf(
 
     if (pdfCfg.showPrices) {
       rect(x + 154, y + 154, 135, 36, pal.rowAlt, 6, pal.accent, 0.8);
-      text(money(p.price, cur), x + 166, y + 178, 15.5, pal.accent, true);
+      text(fmtPrice(p.price), x + 166, y + 178, 15.5, pal.accent, true);
     }
     if (pdfCfg.showCardActionButton) {
       button(
@@ -1409,7 +1413,7 @@ export async function createCatalogPdf(
 
     if (pdfCfg.showPrices) {
       rect(x + 112, y + 152, 92, 34, pal.rowAlt, 5, pal.accent, 0.8);
-      text(money(p.price, cur), x + 120, y + 174, 12.5, pal.accent, true);
+      text(fmtPrice(p.price), x + 120, y + 174, 12.5, pal.accent, true);
     }
     if (pdfCfg.showCardActionButton) {
       button(
@@ -1590,8 +1594,9 @@ export async function createCatalogPdf(
           doc.link(28 + i * 170, 512, 160, 22, { url: whatsapp(phone, s.whatsappMessage) });
         });
       }
-      if (pdfCfg.footerCenterText) {
-        text(pdfCfg.footerCenterText, 380, 529, 8.8, '#CBD5E1');
+      const footerCenter = syncFooterCurrencyText(pdfCfg.footerCenterText, cur);
+      if (footerCenter) {
+        text(footerCenter, 380, 529, 8.8, '#CBD5E1');
       }
       if (pdfCfg.showFooterWeb) {
         text(pdfCfg.coverWebsite || 'tecruta.com', 665, 529, 9.2, pal.highlight, true);
@@ -1744,6 +1749,7 @@ export async function downloadProductImagePng(
   const pdfCfg = { ...defaultPdfDesign, ...(s.pdfDesign || {}) };
   const pal = PDF_PALETTES[pdfCfg.theme] || PDF_PALETTES.tecruta_signature;
   const cur = pdfCfg.currencySymbol || 'S/';
+  const fmtPrice = (amountPen: number) => formatCatalogPrice(amountPen, pdfCfg);
   const activePhones = validWhatsapps(s.whatsapps);
   const rawCards = cardsFor(data.products, s, pdfCfg.includeOutOfStock);
   const scopedCards = filterCardsByScope(rawCards, pdfCfg);
@@ -2030,7 +2036,17 @@ export async function downloadProductImagePng(
       ctx.fillText('PRECIO OFICIAL', textX + 22, priceY + 30);
       ctx.font = '800 40px "JetBrains Mono", "Plus Jakarta Sans", monospace';
       ctx.fillStyle = pal.accent;
-      ctx.fillText(money(p.price, cur), textX + 22, priceY + 75);
+      ctx.fillText(fmtPrice(p.price), textX + 22, priceY + 75);
+
+      if (pdfCfg.showComparePrice && p.compareAtPrice && p.compareAtPrice > p.price) {
+        const cmpTxt = `Antes ${fmtPrice(p.compareAtPrice)}`;
+        ctx.font = '700 15px "JetBrains Mono", "Plus Jakarta Sans", monospace';
+        ctx.fillStyle = pal.muted;
+        const cmpW = ctx.measureText(cmpTxt).width;
+        if (priceBoxW > cmpW + 30) {
+          ctx.fillText(cmpTxt, textX + priceBoxW - cmpW - 18, priceY + 30);
+        }
+      }
 
       if (targetCard.variants.length > 1) {
         const varX = textX + priceBoxW + 14;
@@ -2047,7 +2063,7 @@ export async function downloadProductImagePng(
         ctx.fillStyle = pal.muted;
         const varSummary = targetCard.variants
           .slice(0, 4)
-          .map((v) => `${label(v, targetCard.labels)} (${money(v.price, cur)})`)
+          .map((v) => `${label(v, targetCard.labels)} (${fmtPrice(v.price)})`)
           .join(' · ');
         wrapCanvasLines(ctx, varSummary, varW - 28)
           .slice(0, 2)
@@ -2227,7 +2243,16 @@ export async function downloadProductImagePng(
         ctx.fillText('PRECIO OFICIAL', tx + 14, py + 19);
         ctx.font = '800 24px "JetBrains Mono", "Plus Jakarta Sans", monospace';
         ctx.fillStyle = pal.accent;
-        ctx.fillText(money(p.price, cur), tx + 14, py + 44);
+        ctx.fillText(fmtPrice(p.price), tx + 14, py + 44);
+        if (pdfCfg.showComparePrice && p.compareAtPrice && p.compareAtPrice > p.price) {
+          const cmpTxt = `Antes ${fmtPrice(p.compareAtPrice)}`;
+          ctx.font = '700 12px "JetBrains Mono", "Plus Jakarta Sans", monospace';
+          ctx.fillStyle = pal.muted;
+          const cmpW = ctx.measureText(cmpTxt).width;
+          if (tw > cmpW + 130) {
+            ctx.fillText(cmpTxt, tx + tw - cmpW - 12, py + 19);
+          }
+        }
       }
     }
   }

@@ -13,11 +13,16 @@ import {
 } from './src/lib/catalog.ts';
 import {
   isValidNoteId,
+  mergeImportedSavedNotes,
   sanitizeSaleNoteData,
   sanitizeSavedSaleNote,
   sortSavedNotesNewestFirst,
   type SavedSaleNote,
 } from './src/lib/salesNote.ts';
+import {
+  isSafeExternalImageUrl,
+  resolveAuthorizedImageTarget,
+} from './src/lib/imageSecurity.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STORE_PATH = path.join(__dirname, '.catalog-store.json');
@@ -208,48 +213,53 @@ function saveSalesNotesStore(notes: SavedSaleNote[]) {
   }
 }
 
-async function seedFromUpstreamIfNeeded() {
+// Manual-only upstream sync guard: prevents accidental concurrent duplicate calls to TecRuta API.
+let activeManualSyncPromise: Promise<Catalog & { error?: string }> | null = null;
+
+async function runManualUpstreamSync(): Promise<Catalog & { error?: string }> {
+  const current = loadStore();
   try {
-    const store = loadStore();
     const r = await fetch('https://tecruta.onrender.com/api/products', {
       headers: { Accept: 'application/json' },
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(40000),
     });
-    if (r.ok) {
-      const p = (await r.json()) as Product[];
-      if (Array.isArray(p) && p.length > 0) {
-        const { merged, summary } = mergeApiWithManualProducts(p, store.products);
-        if (
-          summary.added > 0 ||
-          summary.updated > 0 ||
-          summary.stockChanges > 0 ||
-          store.products.length <= 5 ||
-          merged.length !== store.products.length
-        ) {
-          fs.mkdirSync(path.dirname(INITIAL_PRODUCTS_PATH), { recursive: true });
-          fs.writeFileSync(INITIAL_PRODUCTS_PATH, JSON.stringify(merged), 'utf-8');
-          const updated: Catalog = {
-            ...store,
-            settings: {
-              ...store.settings,
-              groups: sanitizeGroups(store.settings.groups, merged),
-            },
-            products: merged,
-            fetchedAt: summary.timestamp,
-            revision: store.revision + 1,
-            stale: false,
-            lastSyncSummary: summary,
-          };
-          saveStore(updated);
-          console.log(
-            `[AutoSync] Catálogo sincronizado en segundo plano: +${summary.added} añadidos, ${summary.updated} actualizados, ${summary.stockChanges} cambios de stock. Total: ${merged.length}`
-          );
-        }
-      }
+    if (!r.ok) {
+      throw new Error(`El servidor de TecRuta respondió con estado ${r.status}`);
     }
-  } catch (err) {
-    // Keep fallback seed products if offline
-    console.log('[AutoSync] Upstream check completed with local fallback preserved.');
+    const apiProducts = (await r.json()) as Product[];
+    if (!Array.isArray(apiProducts) || apiProducts.length === 0) {
+      throw new Error('La API devolvió un formato inesperado.');
+    }
+
+    const { merged, summary } = mergeApiWithManualProducts(apiProducts, current.products);
+    const sanitizedGroups = sanitizeGroups(current.settings.groups, merged);
+    const updated: Catalog = {
+      ...current,
+      settings: {
+        ...current.settings,
+        groups: sanitizedGroups,
+      },
+      products: merged,
+      fetchedAt: summary.timestamp,
+      revision: current.revision + 1,
+      stale: false,
+      error: undefined,
+      lastSyncSummary: summary,
+    };
+    saveStore(updated);
+    try {
+      fs.mkdirSync(path.dirname(INITIAL_PRODUCTS_PATH), { recursive: true });
+      fs.writeFileSync(INITIAL_PRODUCTS_PATH, JSON.stringify(merged), 'utf-8');
+    } catch {
+      // ignore
+    }
+    return updated;
+  } catch (e) {
+    return {
+      ...current,
+      stale: false,
+      error: `No se pudo conectar en vivo (${(e as Error).message}). Se mantiene tu copia local verificada sin pérdida de datos.`,
+    };
   }
 }
 
@@ -318,50 +328,14 @@ async function startServer() {
   });
 
   app.post('/api/catalog/sync', async (_req, res) => {
-    const current = loadStore();
-    try {
-      const r = await fetch('https://tecruta.onrender.com/api/products', {
-        headers: { Accept: 'application/json' },
-        signal: AbortSignal.timeout(40000),
-      });
-      if (!r.ok) {
-        throw new Error(`El servidor de TecRuta respondió con estado ${r.status}`);
-      }
-      const apiProducts = (await r.json()) as Product[];
-      if (!Array.isArray(apiProducts) || apiProducts.length === 0) {
-        throw new Error('La API devolvió un formato inesperado.');
-      }
-
-      const { merged, summary } = mergeApiWithManualProducts(apiProducts, current.products);
-      const sanitizedGroups = sanitizeGroups(current.settings.groups, merged);
-      const updated: Catalog = {
-        ...current,
-        settings: {
-          ...current.settings,
-          groups: sanitizedGroups,
-        },
-        products: merged,
-        fetchedAt: summary.timestamp,
-        revision: current.revision + 1,
-        stale: false,
-        error: undefined,
-        lastSyncSummary: summary,
-      };
-      saveStore(updated);
-      try {
-        fs.mkdirSync(path.dirname(INITIAL_PRODUCTS_PATH), { recursive: true });
-        fs.writeFileSync(INITIAL_PRODUCTS_PATH, JSON.stringify(merged), 'utf-8');
-      } catch {
-        // ignore
-      }
-      res.json(updated);
-    } catch (e) {
-      res.status(200).json({
-        ...current,
-        stale: false,
-        error: `No se pudo conectar en vivo (${(e as Error).message}). Se mantiene tu copia local verificada sin pérdida de datos.`,
+    if (!activeManualSyncPromise) {
+      activeManualSyncPromise = runManualUpstreamSync().finally(() => {
+        activeManualSyncPromise = null;
       });
     }
+    const result = await activeManualSyncPromise;
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json(result);
   });
 
   // Sales Notes (Notas de Venta / Pedido) Persistent CRUD API
@@ -468,37 +442,143 @@ async function startServer() {
     }
   });
 
+  app.post('/api/sales-notes/import', (req, res) => {
+    try {
+      const body = req.body as { notes?: unknown };
+      if (!Array.isArray(body?.notes) || body.notes.length === 0) {
+        res.status(400).json({ error: 'Debes enviar una lista válida de notas para importar.' });
+        return;
+      }
+
+      const existing = loadSalesNotesStore();
+      const nowIso = new Date().toISOString();
+      const sanitizedIncoming: SavedSaleNote[] = [];
+      let skipped = 0;
+
+      for (const rawEntry of body.notes.slice(0, 500)) {
+        const direct = sanitizeSavedSaleNote(rawEntry);
+        if (direct) {
+          sanitizedIncoming.push(direct);
+          continue;
+        }
+        if (rawEntry && typeof rawEntry === 'object' && !Array.isArray(rawEntry)) {
+          const obj = rawEntry as Record<string, unknown>;
+          const data = sanitizeSaleNoteData(obj.data ?? obj);
+          if (data) {
+            sanitizedIncoming.push({
+              id: `sn_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+              data,
+            });
+            continue;
+          }
+        }
+        skipped += 1;
+      }
+
+      if (sanitizedIncoming.length === 0) {
+        res.status(400).json({ error: 'Ninguna nota del respaldo pasó la validación.' });
+        return;
+      }
+
+      const { merged, added, updated } = mergeImportedSavedNotes(existing, sanitizedIncoming);
+      saveSalesNotesStore(merged);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ notes: merged, added, updated, skipped });
+    } catch (e) {
+      res.status(400).json({ error: (e as Error).message || 'No se pudo importar el respaldo.' });
+    }
+  });
+
+  const MAX_REMOTE_IMAGE_BYTES = 15 * 1024 * 1024;
+  const MAX_IMAGE_REDIRECTS = 3;
+
+  async function fetchSafeRemoteImage(initialUrl: string): Promise<Response | null> {
+    let currentUrl = initialUrl;
+    for (let hop = 0; hop <= MAX_IMAGE_REDIRECTS; hop++) {
+      if (!isSafeExternalImageUrl(currentUrl)) return null;
+      const response = await fetch(currentUrl, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        if (!location) return null;
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      return response;
+    }
+    return null;
+  }
+
   app.get('/api/image', async (req, res) => {
     try {
-      const id = String(req.query.id || '');
-      const directUrl = String(req.query.url || '');
+      const id = String(req.query.id || '').trim();
+      const directUrl = String(req.query.url || '').trim();
       const store = loadStore();
-      const product = store.products.find((x) => x.id === id);
-      const targetUrl = directUrl || product?.image;
-      if (!targetUrl) {
-        res.status(404).send('Imagen no disponible');
+      const publicDir = path.resolve(__dirname, 'public');
+
+      const authorized = resolveAuthorizedImageTarget({
+        id,
+        url: directUrl,
+        catalog: store,
+        publicDir,
+      });
+
+      if (authorized.kind === 'denied') {
+        res.status(authorized.status).send(authorized.message);
         return;
       }
-      if (targetUrl.startsWith('/')) {
-        const localFile = path.join(__dirname, 'public', targetUrl);
-        if (fs.existsSync(localFile)) {
-          res.sendFile(localFile);
+
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      if (authorized.kind === 'local') {
+        if (!fs.existsSync(authorized.filePath)) {
+          res.status(404).send('Imagen no disponible');
           return;
         }
-      }
-      const u = new URL(targetUrl);
-      if (u.protocol !== 'https:' && u.protocol !== 'http:') {
-        res.status(400).send('Protocolo no permitido');
+        const realPublicDir = fs.realpathSync(publicDir);
+        const realFilePath = fs.realpathSync(authorized.filePath);
+        if (
+          !realFilePath.startsWith(realPublicDir + path.sep) ||
+          !fs.statSync(realFilePath).isFile()
+        ) {
+          res.status(403).send('Ruta fuera de public/ no permitida');
+          return;
+        }
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.sendFile(realFilePath);
         return;
       }
-      const r = await fetch(u.toString(), { signal: AbortSignal.timeout(15000) });
-      if (!r.ok) {
+
+      const upstream = await fetchSafeRemoteImage(authorized.url);
+      if (!upstream || !upstream.ok) {
         res.status(502).send('Imagen no disponible');
         return;
       }
-      const contentType = r.headers.get('content-type') || 'image/jpeg';
-      const arrayBuf = await r.arrayBuffer();
-      res.setHeader('Content-Type', contentType);
+
+      const rawContentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (rawContentType && !rawContentType.startsWith('image/')) {
+        res.status(415).send('El recurso solicitado no es una imagen válida');
+        return;
+      }
+
+      const contentLength = Number(upstream.headers.get('content-length') || 0);
+      if (contentLength > MAX_REMOTE_IMAGE_BYTES) {
+        res.status(413).send('Imagen demasiado grande');
+        return;
+      }
+
+      const arrayBuf = await upstream.arrayBuffer();
+      if (arrayBuf.byteLength > MAX_REMOTE_IMAGE_BYTES) {
+        res.status(413).send('Imagen demasiado grande');
+        return;
+      }
+
+      res.setHeader('Content-Type', rawContentType || 'image/jpeg');
       res.setHeader('Cache-Control', 'public, max-age=3600');
       res.send(Buffer.from(arrayBuf));
     } catch {
@@ -531,11 +611,6 @@ async function startServer() {
     console.log(`TecRuta Unified Server running at http://localhost:${port}`);
     setImmediate(() => {
       ensureAssetsExtracted();
-      void seedFromUpstreamIfNeeded();
-      // Periodically check for stock and new products every 20 minutes in the background
-      setInterval(() => {
-        void seedFromUpstreamIfNeeded();
-      }, 20 * 60 * 1000);
     });
   });
 }

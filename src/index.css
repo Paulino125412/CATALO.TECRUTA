@@ -10,20 +10,37 @@
   body {
     font-family: var(--font-sans);
     color: #0F172A;
-    background-color: #F4F7FB;
+    background-color: #F6F8FB;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   .font-display,
   h1,
   h2 {
     font-family: var(--font-display);
+    text-wrap: balance;
   }
 
   .font-mono,
   .tabular-nums {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
+  }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: #0752CE;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid rgba(7, 82, 206, 0.45);
+    outline-offset: 2px;
   }
 }
 

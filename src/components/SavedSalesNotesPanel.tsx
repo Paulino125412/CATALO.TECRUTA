@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Search,
   Pencil,
@@ -9,6 +9,9 @@ import {
   FilePlus2,
   X,
   ReceiptText,
+  Upload,
+  FileJson,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   type SavedSaleNote,
@@ -25,6 +28,7 @@ import {
 type Props = {
   notes: SavedSaleNote[];
   loading: boolean;
+  importingBackup: boolean;
   activeNoteId: string | null;
   busyNoteId: string | null;
   onEditNote: (note: SavedSaleNote) => void;
@@ -34,6 +38,8 @@ type Props = {
   onDownloadNotePdf: (note: SavedSaleNote) => Promise<void> | void;
   onPrintNote: (note: SavedSaleNote) => void;
   onCreateNewNote: () => void;
+  onExportBackup: (format: 'json' | 'csv') => void;
+  onImportBackupFile: (file: File) => Promise<void> | void;
 };
 
 const STATUS_STYLE: Record<SaleNoteStatus, string> = {
@@ -46,6 +52,7 @@ const STATUS_STYLE: Record<SaleNoteStatus, string> = {
 export function SavedSalesNotesPanel({
   notes,
   loading,
+  importingBackup,
   activeNoteId,
   busyNoteId,
   onEditNote,
@@ -55,10 +62,13 @@ export function SavedSalesNotesPanel({
   onDownloadNotePdf,
   onPrintNote,
   onCreateNewNote,
+  onExportBackup,
+  onImportBackupFile,
 }: Props) {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<SaleNoteStatus | 'ALL'>('ALL');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const summary = useMemo(() => summarizeSavedNotes(notes), [notes]);
   const filteredNotes = useMemo(
@@ -73,39 +83,39 @@ export function SavedSalesNotesPanel({
         aria-label="Resumen de notas de venta guardadas"
         className="grid grid-cols-2 lg:grid-cols-4 gap-3"
       >
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-xs font-medium text-slate-500">
             Notas almacenadas
           </p>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-slate-950 mt-1">
+          <p className="text-2xl font-bold font-mono tabular-nums text-slate-950 mt-1">
             {summary.totalCount}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-xs font-medium text-slate-500">
             Total acumulado vigente
           </p>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#0752CE] mt-1">
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#0752CE] mt-1">
             S/ {formatAmount(summary.activeTotalAmount)}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-xs font-medium text-slate-500">
             Canceladas
           </p>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
+          <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
             {summary.paidCount}
           </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-xl px-4 py-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        <div className="bg-white border border-slate-200/85 rounded-2xl px-4 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <p className="text-xs font-medium text-slate-500">
             Pendientes / Parciales
           </p>
           <div className="flex items-baseline gap-2 mt-1">
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-amber-700">
+            <p className="text-2xl font-bold font-mono tabular-nums text-amber-700">
               {summary.pendingCount}
             </p>
             {summary.annulledCount > 0 && (
@@ -118,7 +128,7 @@ export function SavedSalesNotesPanel({
       </section>
 
       {/* Filter & Search Bar */}
-      <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+      <section className="bg-white border border-slate-200/85 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
           <div className="relative flex-1 max-w-xl">
             <Search
@@ -131,7 +141,7 @@ export function SavedSalesNotesPanel({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar por N° de nota (NV01-...), cliente, DNI/RUC, SKU o producto…"
-              className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
+              className="w-full h-9 pl-10 pr-9 text-xs sm:text-[13px] bg-slate-50/70 border border-slate-200/90 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
             />
             {searchQuery && (
               <button
@@ -153,10 +163,10 @@ export function SavedSalesNotesPanel({
                   key={st}
                   type="button"
                   onClick={() => setStatusFilter(st)}
-                  className={`px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-slate-900 text-white border-slate-900'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                      ? 'bg-blue-50 text-[#0752CE] border-[#0752CE]/45'
+                      : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50 hover:text-slate-900'
                   }`}
                 >
                   {st === 'ALL' ? 'Todas' : st}
@@ -165,12 +175,62 @@ export function SavedSalesNotesPanel({
             })}
           </div>
         </div>
+
+        {/* Backup Export / Import Controls (JSON & CSV) */}
+        <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+          <span className="text-xs font-semibold text-slate-600">
+            Respaldo de notas guardadas
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={notes.length === 0}
+              onClick={() => onExportBackup('json')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <FileJson className="w-3.5 h-3.5 text-[#0752CE]" />
+              <span>Exportar JSON</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={notes.length === 0}
+              onClick={() => onExportBackup('csv')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Exportar CSV</span>
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              aria-label="Seleccionar archivo de respaldo JSON o CSV"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void onImportBackupFile(file);
+              }}
+            />
+            <button
+              type="button"
+              disabled={importingBackup}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{importingBackup ? 'Importando…' : 'Importar JSON / CSV'}</span>
+            </button>
+          </div>
+        </div>
       </section>
 
       {/* Saved Notes List */}
       <section
         aria-label="Lista de notas de venta guardadas"
-        className="bg-white border border-slate-200 rounded-xl overflow-hidden"
+        className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden"
       >
         {loading && notes.length === 0 ? (
           <div className="py-12 px-4 text-center text-xs text-slate-500">

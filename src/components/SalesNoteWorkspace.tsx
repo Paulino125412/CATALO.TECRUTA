@@ -6,7 +6,6 @@ import {
   Trash2,
   Printer,
   Download,
-  Building2,
   RotateCcw,
   SlidersHorizontal,
   FilePlus2,
@@ -22,12 +21,14 @@ import {
   ChevronUp,
   UserCheck,
   Package,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   type Catalog,
   type Product,
   type SalesNoteProfile,
   displayBrand,
+  imageSource,
   money,
 } from '../lib/catalog';
 import {
@@ -43,6 +44,8 @@ import {
   PAYMENT_CONDITIONS,
   PAYMENT_METHODS,
   SALE_NOTE_STATUSES,
+  clampItemDiscount,
+  computeIgvBreakdown,
   computeItemTotals,
   computeNoteTotals,
   computePaymentReconciliation,
@@ -57,13 +60,18 @@ import {
   getLimaDateAndTime,
   getNextCorrelativeForSeries,
   loadCachedSavedNotes,
+  mergeImportedSavedNotes,
+  parseImportedSalesNotes,
   resolveEffectivePayments,
+  resolvePaymentStatusTransition,
   resolveSalesNoteDefaults,
   round2,
   saveCachedSavedNotes,
   saveCompanyProfile,
   saveCorrelative,
   searchCatalogProducts,
+  serializeSavedNotesToCsv,
+  serializeSavedNotesToJson,
   upsertSavedNote,
 } from '../lib/salesNote';
 import { downloadSalesNotePdf } from '../lib/salesNotePdf';
@@ -145,14 +153,16 @@ function SmartNumberInput({
       onChange={(e) => {
         const raw = e.target.value.replace(',', '.');
         if (raw === '' || (integer ? /^\d*$/.test(raw) : /^\d*\.?\d*$/.test(raw))) {
-          setDraft(raw);
           if (raw !== '' && raw !== '.') {
             const parsed = Number(raw);
             if (Number.isFinite(parsed)) {
               const clamped = Math.min(max, Math.max(0, integer ? Math.floor(parsed) : round2(parsed)));
+              setDraft(parsed > max ? String(clamped) : raw);
               onValueChange(clamped);
+              return;
             }
           }
+          setDraft(raw);
         }
       }}
       onBlur={() => {
@@ -169,10 +179,10 @@ function SmartNumberInput({
 }
 
 const STATUS_BUTTON_ACTIVE: Record<SaleNoteStatus, string> = {
-  CANCELADO: 'bg-emerald-700 text-white border-emerald-700',
-  PENDIENTE: 'bg-amber-600 text-white border-amber-600',
-  PARCIAL: 'bg-[#0752CE] text-white border-[#0752CE]',
-  ANULADO: 'bg-slate-800 text-white border-slate-800',
+  CANCELADO: 'bg-emerald-50 text-emerald-800 border-emerald-500/50 ring-1 ring-emerald-500/20',
+  PENDIENTE: 'bg-amber-50 text-amber-800 border-amber-500/50 ring-1 ring-amber-500/20',
+  PARCIAL: 'bg-blue-50 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/20',
+  ANULADO: 'bg-slate-100 text-slate-800 border-slate-400/70 ring-1 ring-slate-400/20',
 };
 
 export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
@@ -191,6 +201,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       paymentCondition: 'Contado',
       payments: [{ id: 'pay-1', method: 'Yape', amount: 0 }],
       autoSyncSinglePayment: true,
+      showIgvBreakdown: false,
       notes: '',
     };
   });
@@ -199,6 +210,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const [savedNotes, setSavedNotes] = useState<SavedSaleNote[]>(() => loadCachedSavedNotes());
   const [loadingSavedNotes, setLoadingSavedNotes] = useState(true);
   const [savingNote, setSavingNote] = useState(false);
+  const [importingBackup, setImportingBackup] = useState(false);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [lastSavedSnapshot, setLastSavedSnapshot] = useState<string>('');
   const [busySavedNoteId, setBusySavedNoteId] = useState<string | null>(null);
@@ -207,7 +219,6 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
-  const [showCompanyEditor, setShowCompanyEditor] = useState(false);
   const [showExtraDocFields, setShowExtraDocFields] = useState(false);
   const [expandedItemIds, setExpandedItemIds] = useState<Record<string, boolean>>({});
   const [mobileView, setMobileView] = useState<'editor' | 'preview'>('editor');
@@ -218,14 +229,23 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     name: string;
     quantity: number;
     unitPrice: number;
+    exceedsStock?: boolean;
+    availableStock?: number;
   } | null>(null);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const clientContainerRef = useRef<HTMLDivElement>(null);
-  const lastSyncedProfileRef = useRef<string>(
-    JSON.stringify(data.settings.salesNoteProfile || null)
+  const lastSyncedSharedCompanyRef = useRef<string>(
+    JSON.stringify({
+      profile: data.settings.salesNoteProfile || null,
+      whatsapps: data.settings.whatsapps || [],
+      website: data.settings.pdfDesign?.coverWebsite || '',
+    })
+  );
+  const prevDefaultSellerRef = useRef<string>(
+    data.settings.salesNoteProfile?.defaultSeller || ''
   );
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -311,20 +331,29 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     };
   }, []);
 
-  // Sync company profile when updated from server (e.g. initial fetch from /api/catalog)
+  // Sync shared company profile & WhatsApp when updated from header modal or server
   useEffect(() => {
-    const incomingJson = JSON.stringify(data.settings.salesNoteProfile || null);
-    if (incomingJson === lastSyncedProfileRef.current || showCompanyEditor || editingNoteId) return;
-    lastSyncedProfileRef.current = incomingJson;
+    const incomingJson = JSON.stringify({
+      profile: data.settings.salesNoteProfile || null,
+      whatsapps: data.settings.whatsapps || [],
+      website: data.settings.pdfDesign?.coverWebsite || '',
+    });
+    if (incomingJson === lastSyncedSharedCompanyRef.current || editingNoteId) return;
+    lastSyncedSharedCompanyRef.current = incomingJson;
     const resolved = resolveSalesNoteDefaults(data.settings);
+    const prevDefaultSeller = prevDefaultSellerRef.current;
+    prevDefaultSellerRef.current = resolved.defaultSeller;
     setNote((prev) => ({
       ...prev,
       company: resolved.company,
       series: resolved.series,
       correlative: getNextCorrelativeForSeries(savedNotes, resolved.series, resolved.correlative),
-      seller: prev.seller || resolved.defaultSeller,
+      seller:
+        !prev.seller || prev.seller === prevDefaultSeller
+          ? resolved.defaultSeller
+          : prev.seller,
     }));
-  }, [data.settings, showCompanyEditor, editingNoteId, savedNotes]);
+  }, [data.settings, editingNoteId, savedNotes]);
 
   // Keep localStorage fallback synced
   useEffect(() => {
@@ -369,6 +398,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     [savedNotes, note.client.name]
   );
 
+  const productById = useMemo(() => {
+    const map = new Map<string, Product>();
+    for (const p of data.products) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [data.products]);
+
   const addedQtyByProductId = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of note.items) {
@@ -398,6 +435,36 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     [totals.grandTotal, totals.totalPaid]
   );
 
+  const igvPreview = useMemo(
+    () => (note.showIgvBreakdown ? computeIgvBreakdown(totals.grandTotal) : null),
+    [note.showIgvBreakdown, totals.grandTotal]
+  );
+
+  const applyPaymentStatusTransition = useCallback(
+    (nextNote: SaleNoteDocumentData): SaleNoteDocumentData => {
+      const nextTotals = computeNoteTotals(
+        nextNote.items,
+        nextNote.payments,
+        nextNote.autoSyncSinglePayment
+      );
+      const nextStatus = resolvePaymentStatusTransition(
+        nextNote.client.status,
+        nextTotals.grandTotal,
+        nextTotals.totalPaid,
+        nextNote.autoSyncSinglePayment
+      );
+      if (nextStatus === nextNote.client.status) return nextNote;
+      return {
+        ...nextNote,
+        client: {
+          ...nextNote.client,
+          status: nextStatus,
+        },
+      };
+    },
+    []
+  );
+
   const currentSnapshot = useMemo(() => JSON.stringify(note), [note]);
   const hasUnsavedChanges = useMemo(() => {
     if (!editingNoteId) return note.items.length > 0;
@@ -421,31 +488,27 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     [note.company, note.seller, note.series, note.correlative]
   );
 
-  function handleSaveCompanyToServer() {
-    const profile = buildProfilePayload();
-    lastSyncedProfileRef.current = JSON.stringify(profile);
-    onSaveProfile(profile, 'Datos reales de la empresa guardados en el servidor.');
-    setShowCompanyEditor(false);
-  }
-
   function handleAddCatalogProduct(product: Product) {
     const existing = note.items.find((item) => item.productId === product.id);
     const targetItemId = existing ? existing.id : nextRowId('item');
-    const nextQty = existing ? existing.quantity + 1 : 1;
+    const nextQty = (addedQtyByProductId.get(product.id) || 0) + 1;
+    const availableStock = Math.max(0, Number(product.stock) || 0);
+    const exceedsStock = nextQty > availableStock;
     const itemUnitPrice = existing
       ? existing.unitPrice
       : round2(Math.max(0, Number(product.price) || 0));
 
     setNote((prev) => {
       const existingIndex = prev.items.findIndex((item) => item.productId === product.id);
-      if (existingIndex >= 0) {
-        const updated = prev.items.map((item, idx) =>
-          idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item
-        );
-        return { ...prev, items: updated };
-      }
-      const newItem = createSaleNoteItemFromProduct(product, targetItemId);
-      return { ...prev, items: [...prev.items, newItem] };
+      const nextItems =
+        existingIndex >= 0
+          ? prev.items.map((item, idx) =>
+              idx === existingIndex
+                ? clampItemDiscount({ ...item, quantity: item.quantity + 1 })
+                : item
+            )
+          : [...prev.items, createSaleNoteItemFromProduct(product, targetItemId)];
+      return applyPaymentStatusTransition({ ...prev, items: nextItems });
     });
 
     setLastAdded({
@@ -454,6 +517,8 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       name: product.name,
       quantity: nextQty,
       unitPrice: itemUnitPrice,
+      exceedsStock,
+      availableStock,
     });
     setHighlightedItemId(targetItemId);
 
@@ -461,7 +526,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     highlightTimerRef.current = setTimeout(() => setHighlightedItemId(null), 1800);
 
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = setTimeout(() => setLastAdded(null), 4000);
+    noticeTimerRef.current = setTimeout(() => setLastAdded(null), exceedsStock ? 6000 : 4000);
 
     setQuery('');
     setDropdownOpen(false);
@@ -470,7 +535,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
 
   function handleAddManualItem() {
     const blank = createBlankManualItem(nextRowId('manual'));
-    setNote((prev) => ({ ...prev, items: [...prev.items, blank] }));
+    setNote((prev) => applyPaymentStatusTransition({ ...prev, items: [...prev.items, blank] }));
     setExpandedItemIds((prev) => ({ ...prev, [blank.id]: true }));
     setHighlightedItemId(blank.id);
   }
@@ -483,24 +548,30 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       return;
     }
     const delivery = createDeliveryItem(nextRowId('delivery'), 10);
-    setNote((prev) => ({ ...prev, items: [...prev.items, delivery] }));
+    setNote((prev) => applyPaymentStatusTransition({ ...prev, items: [...prev.items, delivery] }));
     setHighlightedItemId(delivery.id);
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = setTimeout(() => setHighlightedItemId(null), 1800);
   }
 
   function handleUpdateItem(id: string, patch: Partial<SaleNoteItem>) {
-    setNote((prev) => ({
-      ...prev,
-      items: prev.items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
-    }));
+    setNote((prev) =>
+      applyPaymentStatusTransition({
+        ...prev,
+        items: prev.items.map((item) =>
+          item.id === id ? clampItemDiscount({ ...item, ...patch }) : item
+        ),
+      })
+    );
   }
 
   function handleRemoveItem(id: string) {
-    setNote((prev) => ({
-      ...prev,
-      items: prev.items.filter((item) => item.id !== id),
-    }));
+    setNote((prev) =>
+      applyPaymentStatusTransition({
+        ...prev,
+        items: prev.items.filter((item) => item.id !== id),
+      })
+    );
   }
 
   function handleApplyClientSuggestion(suggestion: RecentClientSuggestion) {
@@ -570,11 +641,11 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       const nextPayments = basePayments.map((p) => (p.id === id ? { ...p, ...patch } : p));
       const disableAutoSync =
         patch.amount !== undefined ? false : prev.autoSyncSinglePayment;
-      return {
+      return applyPaymentStatusTransition({
         ...prev,
         payments: nextPayments,
         autoSyncSinglePayment: disableAutoSync,
-      };
+      });
     });
   }
 
@@ -585,7 +656,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         const firstMethod = prev.payments[0]?.method || 'Yape';
         const firstId = prev.payments[0]?.id || nextRowId('pay');
         const firstRef = prev.payments[0]?.reference;
-        return {
+        return applyPaymentStatusTransition({
           ...prev,
           payments: [
             {
@@ -596,18 +667,18 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             },
           ],
           autoSyncSinglePayment: true,
-        };
+        });
       }
       const paidExceptLast = prev.payments
         .slice(0, -1)
         .reduce((sum, p) => sum + Math.max(0, Number(p.amount) || 0), 0);
       const remaining = round2(Math.max(0, currentTotals.grandTotal - paidExceptLast));
-      return {
+      return applyPaymentStatusTransition({
         ...prev,
         payments: prev.payments.map((p, idx) =>
           idx === prev.payments.length - 1 ? { ...p, amount: remaining } : p
         ),
-      };
+      });
     });
   }
 
@@ -623,14 +694,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       const remaining = round2(Math.max(0, currentTotals.grandTotal - paidSoFar));
       const nextMethod: PaymentMethod =
         syncedFirst[0]?.method === 'Yape' ? 'Efectivo' : 'Yape';
-      return {
+      return applyPaymentStatusTransition({
         ...prev,
         autoSyncSinglePayment: false,
         payments: [
           ...syncedFirst,
           { id: nextRowId('pay'), method: nextMethod, amount: remaining },
         ],
-      };
+      });
     });
   }
 
@@ -638,16 +709,16 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setNote((prev) => {
       const remaining = prev.payments.filter((p) => p.id !== id);
       if (remaining.length <= 1) {
-        return {
+        return applyPaymentStatusTransition({
           ...prev,
           payments:
             remaining.length === 1
               ? remaining
               : [{ id: nextRowId('pay'), method: 'Yape', amount: 0 }],
           autoSyncSinglePayment: true,
-        };
+        });
       }
-      return { ...prev, payments: remaining };
+      return applyPaymentStatusTransition({ ...prev, payments: remaining });
     });
   }
 
@@ -700,7 +771,11 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         savedEntry.data.correlative + 1
       );
       const updatedProfile = buildProfilePayload(nextAvailableCorr);
-      lastSyncedProfileRef.current = JSON.stringify(updatedProfile);
+      lastSyncedSharedCompanyRef.current = JSON.stringify({
+        profile: updatedProfile,
+        whatsapps: data.settings.whatsapps || [],
+        website: data.settings.pdfDesign?.coverWebsite || '',
+      });
       onSaveProfile(updatedProfile);
 
       if (!options?.silent) {
@@ -879,7 +954,11 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     const activeSeries = note.series || resolved.series;
     const nextCorrelative = getNextCorrelativeForSeries(savedNotes, activeSeries, 1);
     const nextProfile = buildProfilePayload(nextCorrelative);
-    lastSyncedProfileRef.current = JSON.stringify(nextProfile);
+    lastSyncedSharedCompanyRef.current = JSON.stringify({
+      profile: nextProfile,
+      whatsapps: data.settings.whatsapps || [],
+      website: data.settings.pdfDesign?.coverWebsite || '',
+    });
     onSaveProfile(nextProfile);
 
     setNote((prev) => ({
@@ -895,6 +974,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       paymentCondition: 'Contado',
       payments: [{ id: nextRowId('pay'), method: 'Yape', amount: 0 }],
       autoSyncSinglePayment: true,
+      showIgvBreakdown: false,
       notes: '',
     }));
     editingNoteIdRef.current = null;
@@ -908,6 +988,107 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setActiveSubTab('editor');
     setMobileView('editor');
     onNotify(`Nueva nota lista: ${formatCorrelative(activeSeries, nextCorrelative)}`, 'success');
+  }
+
+  function handleExportSavedNotes(format: 'json' | 'csv') {
+    if (savedNotes.length === 0) {
+      onNotify('No hay notas guardadas para exportar.', 'error');
+      return;
+    }
+    const { dueDate } = getLimaDateAndTime();
+    const content =
+      format === 'json'
+        ? serializeSavedNotesToJson(savedNotes)
+        : serializeSavedNotesToCsv(savedNotes);
+    const mime =
+      format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8';
+    const fileName = `respaldo-notas-tecruta-${dueDate}.${format}`;
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    onNotify(
+      `Respaldo ${format.toUpperCase()} descargado (${savedNotes.length} ${
+        savedNotes.length === 1 ? 'nota' : 'notas'
+      }).`,
+      'success'
+    );
+  }
+
+  async function handleImportSavedNotesFile(file: File) {
+    if (importingBackup) return;
+    if (file.size > 5 * 1024 * 1024) {
+      onNotify('El archivo supera el tamaño máximo permitido (5 MB).', 'error');
+      return;
+    }
+
+    setImportingBackup(true);
+    try {
+      const rawText = await file.text();
+      const parsed = parseImportedSalesNotes(rawText, file.name);
+
+      let nextList: SavedSaleNote[];
+      let added = 0;
+      let updated = 0;
+
+      try {
+        const res = await fetch('/api/sales-notes/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ notes: parsed.notes }),
+        });
+        if (!res.ok) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errBody.error || 'El servidor rechazó el archivo de respaldo.');
+        }
+        const payload = (await res.json()) as {
+          notes: SavedSaleNote[];
+          added: number;
+          updated: number;
+        };
+        nextList = payload.notes;
+        added = payload.added;
+        updated = payload.updated;
+      } catch (serverErr) {
+        const fallback = mergeImportedSavedNotes(savedNotes, parsed.notes);
+        nextList = fallback.merged;
+        added = fallback.added;
+        updated = fallback.updated;
+        if (serverErr instanceof Error && serverErr.message.includes('rechazó')) {
+          throw serverErr;
+        }
+      }
+
+      setSavedNotes(nextList);
+      saveCachedSavedNotes(nextList);
+      setNote((prev) => {
+        if (prev.items.length > 0 || editingNoteIdRef.current) return prev;
+        const nextCorr = getNextCorrelativeForSeries(nextList, prev.series, prev.correlative);
+        return nextCorr !== prev.correlative ? { ...prev, correlative: nextCorr } : prev;
+      });
+
+      const parts: string[] = [];
+      if (added > 0) parts.push(`${added} nueva${added === 1 ? '' : 's'}`);
+      if (updated > 0) parts.push(`${updated} actualizada${updated === 1 ? '' : 's'}`);
+      if (parsed.skipped > 0) parts.push(`${parsed.skipped} omitida${parsed.skipped === 1 ? '' : 's'}`);
+
+      onNotify(
+        `Respaldo ${parsed.format.toUpperCase()} importado (${parts.join(', ') || 'sin cambios'}).`,
+        'success'
+      );
+    } catch (e) {
+      onNotify(
+        (e as Error).message || 'No se pudo leer el archivo de respaldo (JSON o CSV).',
+        'error'
+      );
+    } finally {
+      setImportingBackup(false);
+    }
   }
 
   function handleRefreshTimestamp() {
@@ -949,29 +1130,29 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   return (
     <div className="space-y-5">
       {/* Top Executive Toolbar (Hidden when printing) */}
-      <section className="no-print space-y-3.5 pb-4 border-b border-slate-200">
+      <section className="no-print space-y-3.5 pb-4 border-b border-slate-200/80">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            <h1 className="text-2xl font-display font-bold tracking-tight text-slate-950">
               Nota de Venta
             </h1>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
-              <span className="font-mono tabular-nums font-bold text-slate-800">{docNumber}</span>
-              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums font-semibold text-slate-800">{docNumber}</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
               <span className="font-mono tabular-nums">
                 {totals.totalUnits} {totals.totalUnits === 1 ? 'ud.' : 'uds.'}
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums font-bold text-slate-900">
+              <span aria-hidden="true" className="text-slate-300">·</span>
+              <span className="font-mono tabular-nums font-semibold text-slate-900">
                 S/ {formatAmount(totals.grandTotal)}
               </span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true" className="text-slate-300">·</span>
               <span
                 className={
                   editingNoteId && !hasUnsavedChanges
-                    ? 'font-semibold text-emerald-700'
+                    ? 'font-medium text-emerald-700'
                     : hasUnsavedChanges
-                      ? 'font-semibold text-amber-700'
+                      ? 'font-medium text-amber-700'
                       : 'text-slate-500'
                 }
               >
@@ -989,22 +1170,8 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setShowCompanyEditor((v) => !v)}
-              aria-expanded={showCompanyEditor}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                showCompanyEditor
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Empresa</span>
-            </button>
-
-            <button
-              type="button"
               onClick={handleNewNote}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap shrink-0"
             >
               <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
               <span>Nueva Nota</span>
@@ -1016,9 +1183,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   type="button"
                   onClick={() => void persistCurrentNoteToServer()}
                   disabled={savingNote}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-900 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Save className="w-3.5 h-3.5 text-emerald-700" />
+                  <Save className="w-3.5 h-3.5 text-emerald-600" />
                   <span>
                     {savingNote
                       ? 'Guardando…'
@@ -1031,9 +1198,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 <button
                   type="button"
                   onClick={() => void handlePrint()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Printer className="w-3.5 h-3.5 text-slate-700" />
+                  <Printer className="w-3.5 h-3.5 text-slate-500" />
                   <span>Imprimir</span>
                 </button>
 
@@ -1041,7 +1208,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   type="button"
                   onClick={handleDownloadPdf}
                   disabled={exportingPdf}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] disabled:opacity-60 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{exportingPdf ? 'Generando PDF…' : 'Descargar PDF'}</span>
@@ -1057,19 +1224,23 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           aria-label="Vistas de Nota de Venta"
           className="flex flex-wrap items-center justify-between gap-2.5"
         >
-          <div className="w-full sm:w-auto inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+          <div className="w-full sm:w-auto inline-flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60">
             <button
               type="button"
               role="tab"
               aria-selected={activeSubTab === 'editor'}
               onClick={() => setActiveSubTab('editor')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap min-w-0 ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap min-w-0 ${
                 activeSubTab === 'editor'
-                  ? 'bg-white text-slate-900 shadow-2xs'
+                  ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Pencil className="w-3.5 h-3.5 shrink-0" />
+              <Pencil
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeSubTab === 'editor' ? 'text-[#0752CE]' : 'text-slate-400'
+                }`}
+              />
               {editingNoteId ? (
                 <>
                   <span className="sm:hidden">Editando nota</span>
@@ -1085,19 +1256,21 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               role="tab"
               aria-selected={activeSubTab === 'saved'}
               onClick={() => setActiveSubTab('saved')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                 activeSubTab === 'saved'
-                  ? 'bg-white text-[#0752CE] shadow-2xs'
+                  ? 'bg-white text-slate-950 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Archive className="w-3.5 h-3.5 shrink-0" />
+              <Archive
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeSubTab === 'saved' ? 'text-[#0752CE]' : 'text-slate-400'
+                }`}
+              />
               <span>Notas Guardadas</span>
               <span
-                className={`ml-0.5 px-1.5 py-0.5 text-[10px] font-mono tabular-nums rounded-sm ${
-                  activeSubTab === 'saved'
-                    ? 'bg-blue-50 text-[#0752CE]'
-                    : 'bg-slate-300/60 text-slate-700'
+                className={`ml-0.5 text-[11px] font-mono tabular-nums font-semibold ${
+                  activeSubTab === 'saved' ? 'text-[#0752CE]' : 'text-slate-400'
                 }`}
               >
                 {savedNotes.length}
@@ -1106,13 +1279,13 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           </div>
 
           {activeSubTab === 'editor' && (
-            <div className="xl:hidden w-full sm:w-auto flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            <div className="xl:hidden w-full sm:w-auto flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60">
               <button
                 type="button"
                 onClick={() => setMobileView('editor')}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                   mobileView === 'editor'
-                    ? 'bg-white text-slate-900 shadow-2xs'
+                    ? 'bg-white text-slate-950 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1122,9 +1295,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               <button
                 type="button"
                 onClick={() => setMobileView('preview')}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-bold rounded-md transition-colors whitespace-nowrap ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
                   mobileView === 'preview'
-                    ? 'bg-white text-slate-900 shadow-2xs'
+                    ? 'bg-white text-slate-950 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -1173,156 +1346,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         </div>
       )}
 
-      {/* Collapsible Company Details Panel */}
-      {showCompanyEditor && (
-        <section
-          aria-label="Datos de la empresa emisora"
-          className="no-print bg-white border border-slate-200 rounded-xl p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Datos reales de tu empresa
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Se guardan en el servidor y solo se imprimen los campos que completes.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowCompanyEditor(false)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <span>Cerrar</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveCompanyToServer}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-lg transition-colors whitespace-nowrap"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Guardar datos reales</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">Razón Social / Nombre</span>
-              <input
-                type="text"
-                value={note.company.name}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, name: e.target.value },
-                  }))
-                }
-                placeholder="TECRUTA"
-                className="w-full px-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">RUC</span>
-              <input
-                type="text"
-                value={note.company.ruc}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, ruc: e.target.value },
-                  }))
-                }
-                placeholder="Ingresa tu RUC real"
-                className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">Teléfono / WhatsApp</span>
-              <input
-                type="text"
-                value={note.company.phone}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, phone: e.target.value },
-                  }))
-                }
-                placeholder="970 855 278 / 919 147 293"
-                className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">Vendedor por defecto</span>
-              <input
-                type="text"
-                value={note.seller}
-                onChange={(e) => setNote((prev) => ({ ...prev, seller: e.target.value }))}
-                placeholder="Nombre del vendedor"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1 sm:col-span-2">
-              <span className="text-xs font-semibold text-slate-600">Dirección de la tienda</span>
-              <input
-                type="text"
-                value={note.company.addressLine1}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, addressLine1: e.target.value },
-                  }))
-                }
-                placeholder="Ingresa tu dirección real (opcional)"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">Página web / Línea 2</span>
-              <input
-                type="text"
-                value={note.company.addressLine2}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, addressLine2: e.target.value },
-                  }))
-                }
-                placeholder="TECRUTA.COM"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-
-            <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-600">Correo real</span>
-              <input
-                type="text"
-                value={note.company.email}
-                onChange={(e) =>
-                  setNote((prev) => ({
-                    ...prev,
-                    company: { ...prev.company, email: e.target.value },
-                  }))
-                }
-                placeholder="Tu correo real (opcional)"
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-              />
-            </label>
-          </div>
-        </section>
-      )}
-
       {/* Saved Notes History & Management View */}
       {activeSubTab === 'saved' ? (
         <SavedSalesNotesPanel
           notes={savedNotes}
           loading={loadingSavedNotes}
+          importingBackup={importingBackup}
           activeNoteId={editingNoteId}
           busyNoteId={busySavedNoteId}
           onEditNote={handleEditSavedNote}
@@ -1332,6 +1361,8 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           onDownloadNotePdf={handleDownloadSavedNotePdf}
           onPrintNote={handlePrintSavedNote}
           onCreateNewNote={handleNewNote}
+          onExportBackup={handleExportSavedNotes}
+          onImportBackupFile={handleImportSavedNotesFile}
         />
       ) : (
         /* Main Split Workspace: Left Fast Editor (6 cols) + Right Live A4 Preview (6 cols) */
@@ -1343,24 +1374,29 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             }`}
           >
             {/* 1. Fast Product Picker by SKU or Name */}
-            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">
-                  1. Productos (SKU o nombre)
-                </h2>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    1
+                  </span>
+                  <h2 className="text-[13.5px] font-semibold text-slate-900">
+                    Productos (SKU o nombre)
+                  </h2>
+                </div>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={handleAddDeliveryItem}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-950 transition-colors whitespace-nowrap"
                   >
-                    <Truck className="w-3.5 h-3.5 text-slate-500" />
+                    <Truck className="w-3.5 h-3.5 text-slate-400" />
                     <span>+ Delivery</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#0752CE] hover:text-[#063E9B] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0752CE] hover:text-[#0645B0] transition-colors whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Ítem manual</span>
@@ -1394,7 +1430,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                         ? 'Buscar otro producto por SKU o nombre… (atajo: /)'
                         : 'Escribe código SKU (ej. CM496, BV24) o nombre del producto…'
                     }
-                    className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-300 rounded-lg text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
+                    className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
                   />
                   {(dropdownOpen || query) ? (
                     <button
@@ -1448,7 +1484,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             }`}
                           >
                             <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
-                              <ProductThumb src={product.image} />
+                              <ProductThumb src={imageSource(product)} />
                             </div>
 
                             <div className="min-w-0 flex-1">
@@ -1498,17 +1534,27 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 )}
               </div>
 
-              {/* Instant Confirmation Strip */}
+              {/* Instant Confirmation / Stock Warning Strip */}
               {lastAdded && (
                 <div
                   role="status"
                   aria-live="polite"
-                  className="flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs"
+                  className={`flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg border text-xs ${
+                    lastAdded.exceedsStock
+                      ? 'bg-amber-50 border-amber-300 text-amber-950'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    {lastAdded.exceedsStock ? (
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    ) : (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
                     <p className="truncate">
-                      <span className="font-bold">Agregado:</span>{' '}
+                      <span className="font-bold">
+                        {lastAdded.exceedsStock ? 'Aviso de stock:' : 'Agregado:'}
+                      </span>{' '}
                       <span className="font-mono font-semibold">{lastAdded.sku}</span> ·{' '}
                       <span>{lastAdded.name}</span>{' '}
                       <span className="font-mono tabular-nums font-bold">
@@ -1516,8 +1562,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       </span>
                     </p>
                   </div>
-                  <span className="text-[11px] font-semibold text-emerald-700 whitespace-nowrap shrink-0">
-                    Listo para otro
+                  <span
+                    className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                      lastAdded.exceedsStock ? 'text-amber-800' : 'text-emerald-700'
+                    }`}
+                  >
+                    {lastAdded.exceedsStock
+                      ? `Stock disponible: ${lastAdded.availableStock ?? 0}`
+                      : 'Listo para otro'}
                   </span>
                 </div>
               )}
@@ -1541,6 +1593,17 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                     const isJustAdded = highlightedItemId === item.id;
                     const priceWasEdited =
                       item.catalogPrice > 0 && round2(item.unitPrice) !== round2(item.catalogPrice);
+                    const catalogProduct = item.productId
+                      ? productById.get(item.productId)
+                      : undefined;
+                    const totalQtyForProduct = item.productId
+                      ? addedQtyByProductId.get(item.productId) || item.quantity
+                      : item.quantity;
+                    const availableStock = catalogProduct
+                      ? Math.max(0, Number(catalogProduct.stock) || 0)
+                      : null;
+                    const exceedsStock =
+                      availableStock !== null && totalQtyForProduct > availableStock;
 
                     return (
                       <div
@@ -1559,16 +1622,36 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{item.brand || 'TECRUTA'}</span>
-                              {item.model && item.model !== item.sku && (
+                              {availableStock !== null && (
                                 <>
                                   <span aria-hidden="true">·</span>
-                                  <span className="font-mono">{item.model}</span>
+                                  <span
+                                    className={`font-mono tabular-nums font-semibold ${
+                                      exceedsStock ? 'text-amber-700' : 'text-slate-500'
+                                    }`}
+                                  >
+                                    Stock: {availableStock}
+                                  </span>
                                 </>
                               )}
                             </div>
                             <p className="text-xs font-bold text-slate-900 leading-snug mt-0.5">
                               {item.description || 'Producto sin descripción'}
                             </p>
+                            {exceedsStock && (
+                              <div
+                                role="alert"
+                                data-testid={`stock-warning-${item.id}`}
+                                className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-900"
+                              >
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                <span>
+                                  {availableStock === 0
+                                    ? `Sin stock disponible en catálogo (en nota: ${totalQtyForProduct})`
+                                    : `Supera stock disponible (stock: ${availableStock} · en nota: ${totalQtyForProduct})`}
+                                </span>
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
@@ -1695,7 +1778,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                                 id={`dto-${item.id}`}
                                 value={item.discountValue}
                                 min={0}
-                                max={item.discountMode === 'percent' ? 100 : 10_000_000}
+                                max={item.discountMode === 'percent' ? 100 : computed.gross}
                                 ariaLabel={`Descuento de ${item.description || 'producto'}`}
                                 onValueChange={(next) =>
                                   handleUpdateItem(item.id, { discountValue: next })
@@ -1708,10 +1791,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                                   handleUpdateItem(item.id, {
                                     discountMode:
                                       item.discountMode === 'amount' ? 'percent' : 'amount',
-                                    discountValue:
-                                      item.discountMode === 'amount'
-                                        ? Math.min(100, item.discountValue)
-                                        : item.discountValue,
+                                    discountValue: item.discountValue,
                                   })
                                 }
                                 aria-label={`Cambiar tipo de descuento de ${item.description || 'producto'} (actualmente ${item.discountMode === 'amount' ? 'Soles' : 'Porcentaje'})`}
@@ -1830,9 +1910,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             </section>
 
             {/* 2. Fast Client & Status Section */}
-            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">2. Cliente y estado</h2>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    2
+                  </span>
+                  <h2 className="text-[13.5px] font-semibold text-slate-900">Cliente y estado</h2>
+                </div>
                 <button
                   type="button"
                   onClick={() =>
@@ -1841,7 +1926,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       client: { ...prev.client, name: 'CLIENTES VARIOS' },
                     }))
                   }
-                  className="text-xs font-bold text-[#0752CE] hover:underline whitespace-nowrap"
+                  className="text-xs font-semibold text-[#0752CE] hover:underline whitespace-nowrap"
                 >
                   Usar Clientes Varios
                 </button>
@@ -2093,13 +2178,18 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             </section>
 
             {/* 3. Fast 1-Click Payment & Observations */}
-            <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4">
+            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-bold text-slate-900">3. Pago y observaciones</h2>
+                <div className="flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    3
+                  </span>
+                  <h2 className="text-[13.5px] font-semibold text-slate-900">Pago y observaciones</h2>
+                </div>
                 <button
                   type="button"
                   onClick={handleAddPaymentLine}
-                  className="inline-flex items-center gap-1 text-xs font-bold text-[#0752CE] hover:text-[#063E9B] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0752CE] hover:text-[#0645B0] whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Dividir pago</span>
@@ -2109,7 +2199,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               {/* Single-Payment 1-Click Method Selector (hidden when split into multiple lines) */}
               {effectivePayments.length <= 1 && (
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-semibold text-slate-600">
+                  <span className="block text-xs font-medium text-slate-600">
                     Método de pago
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -2121,10 +2211,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                           type="button"
                           aria-pressed={active}
                           onClick={() => handleQuickSelectPaymentMethod(method)}
-                          className={`py-2 px-2.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                          className={`py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap ${
                             active
-                              ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                              ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
+                              : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50 hover:text-slate-900'
                           }`}
                         >
                           {method}
@@ -2138,7 +2228,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               {/* Condition + Payment Amount(s) */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-5 space-y-1.5">
-                  <span className="block text-xs font-semibold text-slate-600">Condición</span>
+                  <span className="block text-xs font-medium text-slate-600">Condición</span>
                   <div className="grid grid-cols-3 sm:grid-cols-1 gap-1.5">
                     {PAYMENT_CONDITIONS.map((cond) => {
                       const active = note.paymentCondition === cond;
@@ -2153,10 +2243,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                               paymentCondition: cond as PaymentCondition,
                             }))
                           }
-                          className={`py-1.5 px-2.5 text-xs font-bold rounded-lg border text-center sm:text-left transition-colors whitespace-nowrap ${
+                          className={`py-1.5 px-2.5 text-xs font-semibold rounded-xl border text-center sm:text-left transition-all whitespace-nowrap ${
                             active
-                              ? 'bg-slate-900 text-white border-slate-900'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                              ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
+                              : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50'
                           }`}
                         >
                           {cond}
@@ -2251,7 +2341,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   {/* Live Payment Reconciliation Feedback */}
                   {!note.autoSyncSinglePayment && totals.grandTotal > 0 && (
                     <div
-                      className={`px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 ${
+                      className={`px-3 py-2 rounded-lg text-xs space-y-1.5 ${
                         reconciliation.state === 'due'
                           ? 'bg-amber-50 border border-amber-200 text-amber-900'
                           : reconciliation.state === 'change'
@@ -2259,29 +2349,84 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             : 'bg-emerald-50 border border-emerald-200 text-emerald-900'
                       }`}
                     >
-                      <span className="font-semibold font-mono tabular-nums">
-                        {reconciliation.state === 'due'
-                          ? `Saldo pendiente: S/ ${formatAmount(reconciliation.balanceDue)}`
-                          : reconciliation.state === 'change'
-                            ? `Vuelto: S/ ${formatAmount(reconciliation.changeAmount)}`
-                            : 'Pago cuadrado con el total'}
-                      </span>
-                      {reconciliation.state === 'due' && (
-                        <button
-                          type="button"
-                          onClick={handleSyncPaymentToTotal}
-                          className="text-[11px] font-bold underline whitespace-nowrap"
-                        >
-                          Completar
-                        </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold font-mono tabular-nums">
+                          {reconciliation.state === 'due'
+                            ? `Saldo pendiente: S/ ${formatAmount(reconciliation.balanceDue)}`
+                            : reconciliation.state === 'change'
+                              ? `Vuelto: S/ ${formatAmount(reconciliation.changeAmount)}`
+                              : 'Pago cuadrado con el total'}
+                        </span>
+                        {reconciliation.state === 'due' && (
+                          <button
+                            type="button"
+                            onClick={handleSyncPaymentToTotal}
+                            className="text-[11px] font-bold underline whitespace-nowrap"
+                          >
+                            Completar
+                          </button>
+                        )}
+                      </div>
+                      {reconciliation.state === 'due' && note.client.status === 'PARCIAL' && (
+                        <p className="text-[11px] text-amber-800">
+                          Estado ajustado automáticamente a <strong>PARCIAL</strong> por saldo
+                          pendiente.
+                        </p>
+                      )}
+                      {reconciliation.state === 'due' && note.client.status === 'CANCELADO' && (
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-amber-900">
+                          <span>Hay saldo pendiente con estado CANCELADO.</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNote((prev) => ({
+                                ...prev,
+                                client: { ...prev.client, status: 'PARCIAL' },
+                              }))
+                            }
+                            className="font-bold underline whitespace-nowrap"
+                          >
+                            Cambiar a PARCIAL
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
                 </div>
               </div>
 
+              {/* Optional IGV (18%) Breakdown Toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(note.showIgvBreakdown)}
+                    onChange={(e) =>
+                      setNote((prev) => ({
+                        ...prev,
+                        showIgvBreakdown: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 rounded border-slate-300 text-[#0752CE] focus:ring-[#0752CE]"
+                  />
+                  <span className="text-xs font-semibold text-slate-800">
+                    Mostrar desglose de IGV (18%)
+                  </span>
+                </label>
+                {igvPreview ? (
+                  <span className="text-[11px] font-mono tabular-nums text-slate-600">
+                    Op. Gravada: <strong>S/ {formatAmount(igvPreview.taxableBase)}</strong> · IGV:{' '}
+                    <strong>S/ {formatAmount(igvPreview.igvAmount)}</strong>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-500">
+                    Opcional en vista A4 y PDF
+                  </span>
+                )}
+              </div>
+
               <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-600">
+                <span className="text-xs font-medium text-slate-600">
                   Observaciones / Entrega (opcional)
                 </span>
                 <textarea
@@ -2289,7 +2434,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   value={note.notes}
                   onChange={(e) => setNote((prev) => ({ ...prev, notes: e.target.value }))}
                   placeholder="Ej. Entrega estación del tren / Garantía directa TecRuta…"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
+                  className="w-full px-3 py-2 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
                 />
               </label>
             </section>
@@ -2302,7 +2447,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             }`}
           >
             <div className="no-print flex items-center justify-between mb-2.5 px-1">
-              <span className="text-xs font-bold text-slate-700">
+              <span className="text-xs font-semibold text-slate-800">
                 Vista previa en vivo · Formato A4
               </span>
               <span className="text-[11px] text-slate-500">
@@ -2310,7 +2455,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               </span>
             </div>
 
-            <SalesNoteDocument id="sales-note-printable" note={note} />
+            <div className="bg-slate-100/80 border border-slate-200/80 rounded-2xl p-3 sm:p-4 print:p-0 print:bg-transparent print:border-0 print:rounded-none">
+              <SalesNoteDocument id="sales-note-printable" note={note} />
+            </div>
           </div>
         </div>
       )}

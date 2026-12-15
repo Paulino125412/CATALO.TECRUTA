@@ -18,10 +18,25 @@ import {
   resolveImageExportCards,
   resolveCardDescriptionAndSpecs,
   sanitizeProduct,
+  cleanApiSpecifications,
+  formatSyncSummaryToast,
+  imageSource,
+  isUsdCurrency,
+  resolveExchangeRate,
+  convertCatalogPrice,
+  formatCatalogPrice,
+  syncFooterCurrencyText,
+  parseWhatsappListInput,
+  formatWhatsappsAsPhoneLine,
+  extractSharedCompanyConfig,
+  applySharedCompanySettings,
+  computeCatalogMetrics,
+  formatCoverCountBadge,
   defaultPdfDesign,
   defaults,
   type Product,
 } from './catalog';
+import { resolveSalesNoteDefaults } from './salesNote';
 
 const sampleProducts: Product[] = [
   {
@@ -957,8 +972,221 @@ test('filterCardsForPicker filters cards by title, brand, or SKU and optional br
   assert.equal(filterCardsForPicker(cards, 'power', 'BOROFONE').length, 0);
 });
 
+test('imageSource routes external API product images through /api/image?id=... proxy while keeping local/data images direct', () => {
+  const newApiProd: Product = {
+    id: 'api-new-999',
+    name: 'Cargador Nuevo API',
+    slug: 'cargador-nuevo-api',
+    sku: 'NEW999',
+    brand: 'UGREEN',
+    category: 'cargadores',
+    price: 99,
+    stock: 4,
+    image: 'https://rimage.ripley.com.pe/sample/photo.webp',
+  };
+  assert.equal(imageSource(newApiProd), '/api/image?id=api-new-999');
 
+  const localProd: Product = { ...newApiProd, image: '/product-images/custom.jpg' };
+  assert.equal(imageSource(localProd), '/product-images/custom.jpg');
 
+  const dataUrlProd: Product = { ...newApiProd, image: 'data:image/png;base64,AAAA' };
+  assert.equal(imageSource(dataUrlProd), 'data:image/png;base64,AAAA');
 
+  const emptyProd: Product = { ...newApiProd, image: '' };
+  assert.equal(imageSource(emptyProd), '');
+});
+
+test('mergeApiWithManualProducts and cleanApiSpecifications remove Marca/Fabricante/Modelo keys, strip trailing colons, and deduplicate keys', () => {
+  const apiIncoming: Product[] = [
+    {
+      id: 'api-spec-clean-1',
+      name: 'Power Bank UGREEN 20000mAh 100W',
+      slug: 'pb-ugreen-100w',
+      sku: 'PB720',
+      brand: 'UGREEN',
+      category: 'baterias-externas',
+      price: 239.9,
+      stock: 5,
+      image: 'https://res.cloudinary.com/demo/pb720.png',
+      specifications: [
+        { label: 'Marca:', value: 'UGREEN' },
+        { label: 'Fabricante:', value: 'UGREEN Group' },
+        { label: 'Modelo:', value: 'PB720-25188' },
+        { label: 'Capacidad:', value: '20000 mAh' },
+        { label: 'Capacidad:: ', value: '20000 mAh duplicado' },
+        { label: 'Potencia máxima:', value: '100W PD 3.0' },
+        { label: 'Puertos: ', value: '2x USB-C + 1x USB-A' },
+      ],
+    },
+  ];
+
+  const { merged, summary } = mergeApiWithManualProducts(apiIncoming, []);
+  assert.equal(merged.length, 1);
+  assert.equal(summary.added, 1);
+  assert.deepEqual(merged[0].specifications, [
+    { label: 'Capacidad', value: '20000 mAh' },
+    { label: 'Potencia máxima', value: '100W PD 3.0' },
+    { label: 'Puertos', value: '2x USB-C + 1x USB-A' },
+  ]);
+
+  assert.deepEqual(
+    cleanApiSpecifications([
+      { label: '  MARCA: ', value: 'Anker' },
+      { label: 'FABRICANTE', value: 'Anker Innovations' },
+      { label: 'Modelo :', value: 'A1336' },
+      { label: 'Velocidad:', value: '140W' },
+    ]),
+    [{ label: 'Velocidad', value: '140W' }]
+  );
+});
+
+test('formatSyncSummaryToast produces clear Spanish sync summary text', () => {
+  const text = formatSyncSummaryToast(
+    {
+      added: 3,
+      updated: 348,
+      preservedManual: 2,
+      stockChanges: 5,
+      timestamp: '2026-12-13T00:00:00.000Z',
+    },
+    353
+  );
+  assert.equal(
+    text,
+    'Sincronización completada (353 productos): 3 productos nuevos, 348 actualizados, 5 cambios de stock, 2 manuales conservados.'
+  );
+});
+
+test('convertCatalogPrice, formatCatalogPrice, and syncFooterCurrencyText handle S/ and US$ with exchange rate', () => {
+  assert.equal(isUsdCurrency('US$'), true);
+  assert.equal(isUsdCurrency('S/'), false);
+  assert.equal(isUsdCurrency('S/ (Inc. IGV)'), false);
+
+  assert.equal(resolveExchangeRate(3.8), 3.8);
+  assert.equal(resolveExchangeRate(0), 3.75);
+  assert.equal(resolveExchangeRate(-2), 3.75);
+  assert.equal(resolveExchangeRate(undefined), 3.75);
+
+  assert.equal(convertCatalogPrice(100, { currencySymbol: 'S/', exchangeRate: 4 }), 100);
+  assert.equal(convertCatalogPrice(100, { currencySymbol: 'US$', exchangeRate: 4 }), 25);
+  assert.equal(formatCatalogPrice(83.9, { currencySymbol: 'S/', exchangeRate: 4 }), 'S/ 83.90');
+  assert.equal(formatCatalogPrice(83.9, { currencySymbol: 'US$', exchangeRate: 4 }), 'US$ 20.98');
+  assert.equal(
+    formatCatalogPrice(100, { currencySymbol: 'S/ (Inc. IGV)', exchangeRate: 3.8 }),
+    'S/ (Inc. IGV) 100.00'
+  );
+
+  const penFooter = 'Envíos a todo el Perú · Precios en Soles (S/)';
+  const usdFooter = syncFooterCurrencyText(penFooter, 'US$');
+  assert.equal(usdFooter, 'Envíos a todo el Perú · Precios en Dólares (US$)');
+  assert.equal(syncFooterCurrencyText(usdFooter, 'S/'), penFooter);
+  assert.equal(syncFooterCurrencyText(usdFooter, 'S/ (Inc. IGV)'), penFooter);
+  assert.equal(syncFooterCurrencyText('Catálogo corporativo 2026', 'US$'), 'Catálogo corporativo 2026');
+});
+
+test('applySharedCompanySettings unifies Empresa and WhatsApp across Estudio PDF/PNG and Nota de Venta while preserving series/correlative', () => {
+  const parsed = parseWhatsappListInput('970 855 278 / 919-147-293,  ');
+  assert.deepEqual(parsed, ['970855278', '919147293']);
+  assert.equal(formatWhatsappsAsPhoneLine(parsed), '970 855 278 / 919 147 293');
+
+  const initialSettings = {
+    ...defaults,
+    salesNoteProfile: {
+      companyName: 'TECRUTA',
+      ruc: '',
+      addressLine1: '',
+      addressLine2: 'TECRUTA.COM',
+      email: '',
+      phone: '',
+      defaultSeller: '',
+      series: 'NV02',
+      correlative: 42,
+    },
+  };
+
+  const updated = applySharedCompanySettings(initialSettings, {
+    companyName: 'TECRUTA PERU SAC',
+    ruc: '20601234567',
+    addressLine1: 'Av. Wilson 1234, Lima',
+    website: 'https://tecruta.com',
+    email: 'ventas@tecruta.com',
+    whatsapps: ['988777666', '911222333'],
+    defaultSeller: 'Carlos',
+  });
+
+  // 1. PDF/PNG fields updated
+  assert.deepEqual(updated.whatsapps, ['988777666', '911222333']);
+  assert.equal(updated.pdfDesign.coverWebsite, 'tecruta.com');
+
+  // 2. Sales note profile updated & series/correlative preserved
+  assert.equal(updated.salesNoteProfile?.companyName, 'TECRUTA PERU SAC');
+  assert.equal(updated.salesNoteProfile?.ruc, '20601234567');
+  assert.equal(updated.salesNoteProfile?.addressLine1, 'Av. Wilson 1234, Lima');
+  assert.equal(updated.salesNoteProfile?.addressLine2, 'TECRUTA.COM');
+  assert.equal(updated.salesNoteProfile?.phone, '988 777 666 / 911 222 333');
+  assert.equal(updated.salesNoteProfile?.defaultSeller, 'Carlos');
+  assert.equal(updated.salesNoteProfile?.series, 'NV02');
+  assert.equal(updated.salesNoteProfile?.correlative, 42);
+
+  // 3. resolveSalesNoteDefaults & extractSharedCompanyConfig round-trip cleanly
+  const resolved = resolveSalesNoteDefaults(updated);
+  assert.equal(resolved.company.name, 'TECRUTA PERU SAC');
+  assert.equal(resolved.company.phone, '988 777 666 / 911 222 333');
+  assert.equal(resolved.company.addressLine2, 'TECRUTA.COM');
+  assert.equal(resolved.series, 'NV02');
+  assert.equal(resolved.correlative, 42);
+
+  const extracted = extractSharedCompanyConfig(updated);
+  assert.equal(extracted.companyName, 'TECRUTA PERU SAC');
+  assert.equal(extracted.website, 'tecruta.com');
+  assert.deepEqual(extracted.whatsapps, ['988777666', '911222333']);
+});
+
+test('computeCatalogMetrics and formatCoverCountBadge keep grouped cards and in-stock SKUs coherent', () => {
+  const productsWithVariantsAndOutOfStock: Product[] = [
+    ...sampleProducts,
+    {
+      ...sampleProducts[0],
+      id: 'p1-variant',
+      sku: 'UG-PB100-B',
+      name: 'UGREEN Power Bank 20000mAh 100W Blanco',
+      stock: 3,
+    },
+    {
+      ...sampleProducts[1],
+      id: 'p-oos',
+      sku: 'OOS-001',
+      name: 'Cable Agotado',
+      stock: 0,
+    },
+  ];
+
+  const groupedSettings = {
+    ...defaults,
+    groups: [
+      {
+        id: 'fam-pb',
+        title: 'UGREEN Power Bank 20000mAh 100W',
+        description: '',
+        productIds: ['p1', 'p1-variant'],
+        labels: { p1: 'Gris', 'p1-variant': 'Blanco' },
+        section: 'power',
+      },
+    ],
+  };
+
+  const metrics = computeCatalogMetrics(productsWithVariantsAndOutOfStock, groupedSettings);
+  assert.equal(metrics.totalSkus, 4);
+  assert.equal(metrics.outOfStockSkus, 1);
+  assert.equal(metrics.inStockSkus, 3);
+  assert.equal(metrics.inStockCards, 2); // 1 grouped card (2 SKUs) + 1 single card (1 SKU)
+  assert.equal(metrics.scopedCardsCount, 2);
+  assert.equal(metrics.scopedSkusCount, 3);
+
+  const badge = formatCoverCountBadge(metrics.scopedCardsCount, metrics.scopedSkusCount);
+  assert.equal(badge.primary, '2 fichas');
+  assert.equal(badge.secondary, '3 SKUs en stock');
+  assert.equal(badge.inline, '2 fichas · 3 SKUs');
+});
 
 

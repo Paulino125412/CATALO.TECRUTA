@@ -1,1061 +1,626 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
   Search,
-  SlidersHorizontal,
-  ArrowUpRight,
   Edit3,
-  ShoppingBag,
-  MessageCircle,
-  Truck,
-  MapPin,
+  ExternalLink,
   X,
-  Check,
   Package,
-  Copy,
-  Eye,
+  Clock,
+  ChevronDown,
 } from 'lucide-react';
 import {
   type Catalog,
-  type Card,
   type Product,
-  type Block,
-  cardsFor,
-  sections,
-  samePrice,
-  money,
-  label,
-  productUrl,
-  whatsapp,
-  facts,
-  clean,
-  norm,
+  classify,
+  computeCatalogMetrics,
+  displayBrand,
   imageSource,
-  validWhatsapps,
-  formatPhoneDisplay,
+  money,
+  norm,
+  productUrl,
+  sections,
 } from '../lib/catalog';
-
-type QuoteItem = {
-  product: Product;
-  variantLabel: string;
-  qty: number;
-};
 
 type Props = {
   data: Catalog;
   onEditProduct: (p: Product) => void;
 };
 
-function ContentBlockView({ block }: { block: Block }) {
-  return (
-    <article
-      className={`my-8 p-6 sm:p-8 bg-white border border-slate-200 rounded-xl ${
-        block.image ? 'grid grid-cols-1 lg:grid-cols-2 gap-8 items-center' : ''
-      }`}
-    >
-      <div>
-        <p className="text-xs font-semibold tracking-wider text-[#0752CE] uppercase mb-2">
-          Información Destacada · TecRuta
-        </p>
-        <h2 className="text-2xl font-bold text-slate-900 tracking-tight mb-3">{block.title}</h2>
-        <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-wrap">{block.text}</p>
+type StockFilter = 'all' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'custom';
+type SortMode = 'stock_asc' | 'stock_desc' | 'price_asc' | 'price_desc' | 'name_asc' | 'sku_asc';
+
+const PAGE_SIZE = 50;
+
+function InventoryThumb({ src, alt }: { src?: string; alt: string }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+        <Package className="w-4 h-4 text-slate-400" />
       </div>
-      {block.image && (
-        <div className="bg-slate-50 rounded-lg p-4 border border-slate-100 flex items-center justify-center">
-          <img
-            src={block.image}
-            alt={block.title}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            className="max-h-72 w-full object-contain rounded-md"
-          />
-        </div>
-      )}
-    </article>
+    );
+  }
+  return (
+    <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+      <img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="w-full h-full object-contain"
+      />
+    </div>
   );
 }
 
-function ProductCardItem({
-  card,
-  specsMaxCount = 4,
-  onEditProduct,
-  onAddToQuote,
-  onQuickView,
-}: {
-  card: Card;
-  specsMaxCount?: number;
-  onEditProduct: (p: Product) => void;
-  onAddToQuote: (p: Product, variantLabel: string) => void;
-  onQuickView: (card: Card, variantId: string) => void;
-}) {
-  const [selectedId, setSelectedId] = useState(card.variants[0].id);
-  const [imgFailed, setImgFailed] = useState<Record<string, number>>({});
-  const p = card.variants.find((v) => v.id === selectedId) || card.variants[0];
-  const uniform = samePrice(card);
-  const specs = facts(p, specsMaxCount);
-  const discountPct =
-    p.compareAtPrice && p.compareAtPrice > p.price
-      ? Math.round(((p.compareAtPrice - p.price) / p.compareAtPrice) * 100)
-      : 0;
-
-  const failStage = imgFailed[p.id] || 0;
-  const currentImgSrc =
-    failStage === 0
-      ? imageSource(p)
-      : failStage === 1
-      ? '/api/image?id=' + encodeURIComponent(p.id)
-      : '';
-
-  return (
-    <article className="group bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col sm:grid sm:grid-cols-[40%_1fr] transition-all duration-200 hover:shadow-lg hover:border-slate-300">
-      {/* Left / Top Photo Stage */}
-      <div className="relative bg-[#F5F8FC] border-b sm:border-b-0 sm:border-r border-slate-200/80 p-5 flex flex-col items-center justify-center min-h-[240px]">
-        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 text-xs text-slate-500 z-10">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="font-bold uppercase tracking-wider text-slate-700 truncate">
-              {p.brand}
-            </span>
-            {discountPct >= 5 && (
-              <span className="px-1.5 py-0.5 rounded bg-[#FFD02C] text-[#071936] text-[10px] font-extrabold font-mono shrink-0">
-                -{discountPct}%
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => onEditProduct(p)}
-            aria-label={`Editar ${p.name}`}
-            title="Modificar datos de este producto"
-            className="p-1.5 text-slate-500 hover:text-[#0752CE] bg-white/95 hover:bg-white border border-slate-200 rounded-md transition-colors shrink-0"
-          >
-            <Edit3 className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => onQuickView(card, p.id)}
-          aria-label={`Ver ficha completa de ${card.title}`}
-          className="w-full h-44 flex items-center justify-center my-4 cursor-pointer focus-visible:outline-none"
-        >
-          {currentImgSrc ? (
-            <img
-              key={p.id + '-' + failStage}
-              src={currentImgSrc}
-              alt={p.name}
-              loading="lazy"
-              referrerPolicy="no-referrer"
-              onError={() =>
-                setImgFailed((prev) => ({ ...prev, [p.id]: (prev[p.id] || 0) + 1 }))
-              }
-              className="max-h-44 w-full object-contain mix-blend-multiply transition-transform duration-200 group-hover:scale-[1.04]"
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center text-center p-4 text-slate-400">
-              <Package className="w-10 h-10 mb-1.5 stroke-[1.5]" />
-              <span className="text-xs font-medium text-slate-500">{p.brand}</span>
-              <span className="text-[11px] text-slate-400 mt-0.5">{p.sku}</span>
-            </div>
-          )}
-        </button>
-
-        <div className="w-full flex items-center justify-between gap-2 text-[11px] text-slate-500 mt-auto pt-2 border-t border-slate-200/70">
-          <span className="font-semibold text-emerald-700 truncate">
-            Stock: <strong className="font-mono tabular-nums">{p.stock}</strong> unid.
-            {(p.isManual || p.isModified) && (
-              <span className="ml-1.5 text-[#0752CE]">· {p.isManual ? 'Manual' : 'Editado'}</span>
-            )}
-          </span>
-          <button
-            type="button"
-            onClick={() => onQuickView(card, p.id)}
-            className="inline-flex items-center gap-1 font-semibold text-slate-600 hover:text-[#0752CE] transition-colors shrink-0 cursor-pointer"
-          >
-            <Eye className="w-3 h-3" />
-            <span>Vista rápida</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Right / Bottom Body Area */}
-      <div className="p-5 flex flex-col justify-between min-w-0">
-        <div>
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1.5">
-            <span>Disponible</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums text-slate-600">SKU: {p.sku}</span>
-          </div>
-
-          <h3 className="text-base font-display font-bold text-slate-900 leading-snug mb-2 break-words">
-            <button
-              type="button"
-              onClick={() => onQuickView(card, p.id)}
-              className="text-left hover:text-[#0752CE] transition-colors cursor-pointer"
-            >
-              {card.title}
-            </button>
-          </h3>
-
-          {card.description && (
-            <p className="text-xs text-slate-600 leading-relaxed mb-3 break-words">
-              {card.description}
-            </p>
-          )}
-
-          {specs.length > 0 && (
-            <div className="space-y-1.5 mb-3.5 pt-2.5 border-t border-slate-100">
-              {specs.map((s) => {
-                const full = `${clean(s.label)}: ${clean(s.value)}`;
-                const isLong = full.length > 44 || specs.length >= 4;
-                return (
-                  <div
-                    key={s.label}
-                    className={`px-2.5 py-1 rounded-md bg-slate-50 text-slate-800 whitespace-normal break-words ${
-                      isLong ? 'text-[11px] leading-snug' : 'text-xs leading-snug'
-                    }`}
-                  >
-                    <span className="font-bold text-slate-900">{clean(s.label)}:</span>{' '}
-                    <span className="font-semibold text-slate-700">{clean(s.value)}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {card.variants.length > 1 && (
-            <div className="mb-4">
-              <span className="block text-[11px] font-semibold text-slate-500 mb-1.5">
-                Opciones disponibles ({card.variants.length}):
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {card.variants.map((v) => {
-                  const active = p.id === v.id;
-                  return (
-                    <button
-                      type="button"
-                      key={v.id}
-                      onClick={() => setSelectedId(v.id)}
-                      className={`px-2.5 py-1 text-xs rounded-md border transition-colors flex items-center gap-1.5 text-left ${
-                        active
-                          ? 'border-[#0752CE] bg-blue-50/80 text-[#0752CE] font-semibold'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                      }`}
-                    >
-                      <span className="whitespace-normal break-words leading-tight">
-                        {label(v, card.labels)}
-                      </span>
-                      {!uniform && (
-                        <span className="font-mono tabular-nums text-[11px] font-bold shrink-0">
-                          {money(v.price)}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Bottom Price + Actions */}
-        <div className="pt-3.5 mt-auto border-t border-slate-100 flex items-end justify-between gap-2">
-          <div className="min-w-0">
-            {p.compareAtPrice && p.compareAtPrice > p.price ? (
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                <del className="text-[11px] font-mono tabular-nums text-slate-400 whitespace-nowrap">
-                  Antes {money(p.compareAtPrice)}
-                </del>
-                {discountPct >= 5 && (
-                  <span className="text-[10px] font-bold text-emerald-700 whitespace-nowrap">
-                    Ahorras {money(p.compareAtPrice - p.price)}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <span className="block text-[11px] text-slate-500">
-                {card.variants.length > 1 && uniform ? 'Mismo precio por opción' : 'Precio oficial'}
-              </span>
-            )}
-            <strong className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#0752CE] tracking-tight whitespace-nowrap">
-              {money(p.price)}
-            </strong>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onAddToQuote(p, label(p, card.labels))}
-              className="px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap shrink-0"
-              title="Agregar al cotizador de WhatsApp"
-            >
-              + Cotizar
-            </button>
-            <a
-              href={productUrl(p)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <span>Tienda</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        </div>
-      </div>
-    </article>
-  );
-}
-
-export function CatalogSection({
-  data,
-  onEditProduct,
-}: Props) {
+export function CatalogSection({ data, onEditProduct }: Props) {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('all');
-  const [brand, setBrand] = useState('all');
-  const [sort, setSort] = useState('category');
-  const [quoteItems, setQuoteItems] = useState<QuoteItem[]>([]);
-  const [quoteDrawerOpen, setQuoteDrawerOpen] = useState(false);
-  const [copiedQuote, setCopiedQuote] = useState(false);
-  const [quickViewState, setQuickViewState] = useState<{
-    card: Card;
-    variantId: string;
-  } | null>(null);
-  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [stockFilter, setStockFilter] = useState<StockFilter>('all');
+  const [brandFilter, setBrandFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState('all');
+  const [sortMode, setSortMode] = useState<SortMode>('name_asc');
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
+  const cur = data.settings.pdfDesign?.currencySymbol || 'S/';
+  const hiddenSet = useMemo(() => new Set(data.settings.hiddenIds || []), [data.settings.hiddenIds]);
+  const sectionMap = useMemo(() => new Map(sections.map(([id, title]) => [id, title])), []);
+
+  const metrics = useMemo(
+    () => computeCatalogMetrics(data.products, data.settings),
+    [data.products, data.settings]
+  );
+
+  const lowStockCount = useMemo(
+    () => data.products.filter((p) => (Number(p.stock) || 0) > 0 && (Number(p.stock) || 0) <= 3).length,
+    [data.products]
+  );
+
+  const customCount = useMemo(
+    () => data.products.filter((p) => p.isManual || p.isModified).length,
+    [data.products]
+  );
+
+  const availableBrands = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of data.products) {
+      const b = displayBrand(p);
+      counts.set(b, (counts.get(b) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'es'))
+      .map(([brand, count]) => ({ brand, count }));
+  }, [data.products]);
+
+  const availableSections = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of data.products) {
+      const sec = classify(p);
+      counts.set(sec, (counts.get(sec) || 0) + 1);
+    }
+    return sections
+      .map(([id, title]) => ({ id, title, count: counts.get(id) || 0 }))
+      .filter((item) => item.count > 0);
+  }, [data.products]);
+
+  // Reset pagination when filters change
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (quickViewState) setQuickViewState(null);
-        else if (quoteDrawerOpen) setQuoteDrawerOpen(false);
-      } else if (
-        e.key === '/' &&
-        document.activeElement?.tagName !== 'INPUT' &&
-        document.activeElement?.tagName !== 'TEXTAREA' &&
-        document.activeElement?.tagName !== 'SELECT'
-      ) {
+    setVisibleLimit(PAGE_SIZE);
+  }, [query, stockFilter, brandFilter, sectionFilter, sortMode]);
+
+  // Shortcut "/" focuses inventory search
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (!inField && e.key === '/') {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickViewState, quoteDrawerOpen]);
-
-  const s = data.settings;
-  const all = useMemo(() => cardsFor(data.products, s), [data.products, s]);
-  const brands = useMemo(
-    () => Array.from(new Set(all.flatMap((c) => c.variants.map((p) => p.brand)))).sort(),
-    [all]
-  );
-  const activeSections = useMemo(
-    () => sections.filter((x) => all.some((c) => c.section === x[0])),
-    [all]
-  );
-
-  const filtered = useMemo(() => {
-    const a = all.filter(
-      (c) =>
-        (category === 'all' || c.section === category) &&
-        (brand === 'all' || c.variants.some((p) => p.brand === brand)) &&
-        (!query ||
-          norm(
-            [c.title, c.description, ...c.variants.map((p) => p.sku + ' ' + p.name + ' ' + p.brand)].join(' ')
-          ).includes(norm(query)))
-    );
-    if (sort === 'low') {
-      a.sort(
-        (x, y) =>
-          Math.min(...x.variants.map((p) => p.price)) - Math.min(...y.variants.map((p) => p.price))
-      );
-    } else if (sort === 'high') {
-      a.sort(
-        (x, y) =>
-          Math.min(...y.variants.map((p) => p.price)) - Math.min(...x.variants.map((p) => p.price))
-      );
-    } else if (sort === 'az') {
-      a.sort((x, y) => x.title.localeCompare(y.title, 'es'));
-    } else if (sort === 'manual') {
-      return a.filter((c) => c.variants.some((v) => v.isManual || v.isModified));
     }
-    return a;
-  }, [all, query, category, brand, sort]);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, []);
 
-  const totalAvailableVariants = useMemo(
-    () => all.reduce((n, c) => n + c.variants.length, 0),
-    [all]
+  const filteredProducts = useMemo(() => {
+    const q = norm(query.trim());
+    const matched = data.products.filter((p) => {
+      const stock = Number(p.stock) || 0;
+      const price = Number(p.price) || 0;
+      if (stockFilter === 'in_stock' && (stock <= 0 || price <= 0 || hiddenSet.has(p.id))) {
+        return false;
+      }
+      if (stockFilter === 'low_stock' && (stock <= 0 || stock > 3)) return false;
+      if (stockFilter === 'out_of_stock' && stock > 0) return false;
+      if (stockFilter === 'custom' && !p.isManual && !p.isModified) return false;
+
+      if (brandFilter !== 'all' && displayBrand(p) !== brandFilter) return false;
+      if (sectionFilter !== 'all' && classify(p) !== sectionFilter) return false;
+
+      if (q) {
+        const hay = norm(
+          `${p.sku} ${p.name} ${displayBrand(p)} ${p.category || ''} ${
+            sectionMap.get(classify(p)) || ''
+          }`
+        );
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...matched];
+    sorted.sort((a, b) => {
+      const stockA = Number(a.stock) || 0;
+      const stockB = Number(b.stock) || 0;
+      const priceA = Number(a.price) || 0;
+      const priceB = Number(b.price) || 0;
+      switch (sortMode) {
+        case 'stock_asc':
+          return stockA - stockB || a.name.localeCompare(b.name, 'es');
+        case 'stock_desc':
+          return stockB - stockA || a.name.localeCompare(b.name, 'es');
+        case 'price_asc':
+          return priceA - priceB || a.name.localeCompare(b.name, 'es');
+        case 'price_desc':
+          return priceB - priceA || a.name.localeCompare(b.name, 'es');
+        case 'sku_asc':
+          return (a.sku || '').localeCompare(b.sku || '', 'es');
+        case 'name_asc':
+        default:
+          return a.name.localeCompare(b.name, 'es');
+      }
+    });
+    return sorted;
+  }, [data.products, query, stockFilter, brandFilter, sectionFilter, sortMode, sectionMap]);
+
+  const visibleProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
   );
 
-  function addToQuote(product: Product, variantLabel: string) {
-    setQuoteItems((prev) => {
-      const existing = prev.find((i) => i.product.id === product.id);
-      if (existing) {
-        return prev.map((i) =>
-          i.product.id === product.id ? { ...i, qty: i.qty + 1 } : i
-        );
-      }
-      return [...prev, { product, variantLabel, qty: 1 }];
-    });
-    setQuoteDrawerOpen(true);
-  }
+  const hasActiveFilters =
+    query.trim() !== '' ||
+    stockFilter !== 'all' ||
+    brandFilter !== 'all' ||
+    sectionFilter !== 'all';
 
-  function updateQuoteQty(id: string, delta: number) {
-    setQuoteItems((prev) =>
-      prev
-        .map((item) =>
-          item.product.id === id ? { ...item, qty: item.qty + delta } : item
-        )
-        .filter((item) => item.qty > 0)
-    );
-  }
+  const formattedSyncDate = useMemo(() => {
+    try {
+      return new Date(data.fetchedAt).toLocaleString('es-PE', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        hour12: false,
+        timeZone: 'America/Lima',
+      });
+    } catch {
+      return data.fetchedAt || 'Sin fecha';
+    }
+  }, [data.fetchedAt]);
 
-  const quoteTotal = quoteItems.reduce((acc, i) => acc + i.product.price * i.qty, 0);
-
-  function buildWhatsAppQuoteMessage() {
-    const lines = [
-      'Hola TecRuta, quisiera consultar por los siguientes productos del catálogo:',
-      '',
-      ...quoteItems.map(
-        (i) =>
-          `• ${i.qty}x ${i.product.name} (${i.product.sku}) — ${money(i.product.price * i.qty)}`
-      ),
-      '',
-      `Total estimado: ${money(quoteTotal)}`,
-    ];
-    return lines.join('\n');
+  function clearFilters() {
+    setQuery('');
+    setStockFilter('all');
+    setBrandFilter('all');
+    setSectionFilter('all');
   }
 
   return (
-    <div className="space-y-8">
-      {/* Clean Catalog Web Header & KPI Summary */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 space-y-2.5">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#0752CE] block">
-              CATÁLOGO WEB INTERACTIVO
-            </span>
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight text-balance">
-              {s.title}
-            </h1>
-            <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
-              {s.subtitle}
-            </p>
-          </div>
-
-          <div className="lg:col-span-5 grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="block text-[11px] text-slate-500">En Stock</span>
-              <strong className="block text-xl font-extrabold font-mono tabular-nums text-slate-900 mt-0.5">
-                {totalAvailableVariants}
-              </strong>
-              <span className="block text-[10px] text-slate-500 mt-0.5">
-                {all.length} fichas
-              </span>
-            </div>
-
-            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-              <span className="block text-[11px] text-slate-500">Categorías</span>
-              <strong className="block text-xl font-extrabold font-mono tabular-nums text-[#0752CE] mt-0.5">
-                {activeSections.length}
-              </strong>
-              <span className="block text-[10px] text-slate-500 mt-0.5">
-                {brands.length} marcas
-              </span>
-            </div>
-
-            <div className="col-span-2 sm:col-span-1 p-3.5 bg-slate-900 text-white rounded-xl flex sm:block items-center justify-between gap-2">
-              <div>
-                <span className="block text-[11px] text-slate-300">Copia API</span>
-                <span className="block sm:hidden text-[10px] text-slate-400">Compartida</span>
-              </div>
-              <div className="text-right sm:text-left">
-                <strong className="block text-xs font-mono tabular-nums text-amber-300 sm:mt-1 whitespace-nowrap">
-                  {new Date(data.fetchedAt).toLocaleString('es-PE', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    hour: '2-digit',
-                    minute: '2-digit',
-                    hour12: false,
-                    timeZone: 'America/Lima',
-                  })}
-                </strong>
-                <span className="hidden sm:block text-[10px] text-slate-400 mt-0.5">Compartida</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {s.intro.filter((b) => b.visible).map((b) => (
-        <ContentBlockView key={b.id} block={b} />
-      ))}
-
-      {/* Search, Filter & Category Bar */}
-      <section id="productos" className="space-y-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4 shadow-2xs">
-          <div className="flex flex-col md:flex-row gap-3">
-            <label className="flex-1 flex items-center gap-2.5 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus-within:border-[#0752CE] focus-within:bg-white transition-colors">
-              <Search className="w-4 h-4 text-slate-400 shrink-0" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar producto, modelo, marca o SKU… (pulsa /)"
-                aria-label="Buscar productos"
-                className="w-full text-sm bg-transparent focus:outline-none text-slate-900"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="Limpiar búsqueda"
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </label>
-
-            <div className="flex flex-wrap sm:flex-nowrap gap-2.5">
-              <label className="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 flex-1 sm:flex-initial">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                <select
-                  aria-label="Filtrar por marca"
-                  value={brand}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="bg-transparent focus:outline-none font-medium pr-2"
-                >
-                  <option value="all">Todas las marcas ({brands.length})</option>
-                  {brands.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="flex items-center gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 flex-1 sm:flex-initial">
-                <select
-                  aria-label="Ordenar catálogo"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value)}
-                  className="bg-transparent focus:outline-none font-medium pr-2"
-                >
-                  <option value="category">Agrupado por categoría</option>
-                  <option value="low">Precio: Menor a Mayor</option>
-                  <option value="high">Precio: Mayor a Menor</option>
-                  <option value="az">Nombre: A–Z</option>
-                  <option value="manual">Solo Manuales / Editados</option>
-                </select>
-              </label>
-
-              {quoteItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setQuoteDrawerOpen(true)}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Cotizador ({quoteItems.reduce((a, b) => a + b.qty, 0)})</span>
-                  <span className="font-mono tabular-nums">{money(quoteTotal)}</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Interactive Category Filter Buttons */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
-            <button
-              type="button"
-              onClick={() => setCategory('all')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                category === 'all'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              Todo el catálogo ({all.length})
-            </button>
-            {activeSections.map(([id, title]) => {
-              const count = all.filter((c) => c.section === id).length;
-              const active = category === id;
-              return (
-                <button
-                  type="button"
-                  key={id}
-                  onClick={() => setCategory(id)}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#0752CE] text-white border-[#0752CE]'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                  }`}
-                >
-                  {title} ({count})
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Results Meta Line */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 px-1">
-          <span>
-            Mostrando <strong className="text-slate-900 font-mono tabular-nums">{filtered.length}</strong>{' '}
-            {filtered.length === 1 ? 'ficha de producto' : 'fichas de productos'}
-            {category !== 'all'
-              ? ` en ${sections.find((x) => x[0] === category)?.[1]}`
-              : ''}
-          </span>
-          <span>Haz clic en el ícono de lápiz de cualquier tarjeta para editar sus datos al instante</span>
-        </div>
-
-        {/* Product Cards Grid */}
-        {filtered.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-12 text-center space-y-3">
-            <Search className="w-8 h-8 text-slate-400 mx-auto" />
-            <h3 className="text-base font-bold text-slate-900">
-              No encontramos productos con esos filtros
-            </h3>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              Prueba con otro término de búsqueda, limpia los filtros o agrega un producto manualmente.
-            </p>
-            <div className="flex items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setQuery('');
-                  setCategory('all');
-                  setBrand('all');
-                  setSort('category');
-                }}
-                className="px-4 py-2 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-lg"
-              >
-                Restablecer filtros
-              </button>
-            </div>
-          </div>
-        ) : sort === 'category' ? (
-          <div className="space-y-8">
-            {activeSections
-              .filter(([id]) => filtered.some((c) => c.section === id))
-              .map(([id, title, sub]) => {
-                const sectionList = filtered.filter((c) => c.section === id);
-                return (
-                  <section key={id} className="space-y-4">
-                    <div className="flex items-baseline justify-between border-b border-slate-200 pb-2.5">
-                      <div className="flex flex-wrap items-baseline gap-3">
-                        <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                          {title}
-                        </h2>
-                        <span className="text-xs text-slate-500">{sub}</span>
-                      </div>
-                      <span className="text-xs font-mono tabular-nums font-semibold text-slate-500">
-                        {String(sectionList.length).padStart(2, '0')} fichas
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {sectionList.map((c) => (
-                        <ProductCardItem
-                          key={c.id}
-                          card={c}
-                          specsMaxCount={s.pdfDesign?.specsMaxCount || 4}
-                          onEditProduct={onEditProduct}
-                          onAddToQuote={addToQuote}
-                          onQuickView={(cardItem, variantId) =>
-                            setQuickViewState({ card: cardItem, variantId })
-                          }
-                        />
-                      ))}
-                    </div>
-                  </section>
-                );
-              })}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {filtered.map((c) => (
-              <ProductCardItem
-                key={c.id}
-                card={c}
-                specsMaxCount={s.pdfDesign?.specsMaxCount || 4}
-                onEditProduct={onEditProduct}
-                onAddToQuote={addToQuote}
-                onQuickView={(cardItem, variantId) =>
-                  setQuickViewState({ card: cardItem, variantId })
-                }
-              />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {s.outro.filter((b) => b.visible).map((b) => (
-        <ContentBlockView key={b.id} block={b} />
-      ))}
-
-      {/* Contact & Shipping Section */}
-      <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <div className="lg:col-span-7 space-y-3">
-          <span className="text-xs font-bold uppercase tracking-wider text-[#0752CE]">
-            Atención Directa y Envíos
-          </span>
-          <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-            Coordina tu pedido por WhatsApp con atención inmediata.
-          </h2>
-          <p className="text-sm text-slate-600 leading-relaxed max-w-xl">
-            Consulta disponibilidad en tiempo real o arma tu cotización desde el catálogo.
+    <div className="space-y-5">
+      {/* Header + Sync Status */}
+      <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200/80">
+        <div>
+          <h1 className="text-2xl font-display font-bold tracking-tight text-slate-950">
+            Inventario API
+          </h1>
+          <p className="text-[13px] text-slate-500 mt-1">
+            Revisa stock real, busca por SKU o nombre y edita productos puntuales antes de generar PDF o Nota de Venta.
           </p>
-          <div className="flex flex-wrap gap-3 pt-2">
-            {validWhatsapps(s.whatsapps).map((n) => (
-              <a
-                key={n}
-                href={whatsapp(n, s.whatsappMessage)}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-lg transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>WhatsApp {formatPhoneDisplay(n)}</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
-              </a>
-            ))}
-          </div>
         </div>
-
-        <div className="lg:col-span-5 space-y-4 lg:border-l lg:border-slate-200 lg:pl-8">
-          <div className="flex items-start gap-3">
-            <Truck className="w-5 h-5 text-[#0752CE] shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Envíos a todo el Perú</h3>
-              <p className="text-xs text-slate-600 leading-relaxed mt-0.5">{s.shipping}</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-3">
-            <MapPin className="w-5 h-5 text-[#0752CE] shrink-0 mt-0.5" />
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">Entregas en Lima</h3>
-              <p className="text-xs text-slate-600 leading-relaxed mt-0.5">{s.lima}</p>
-            </div>
-          </div>
+        <div className="inline-flex items-center gap-1.5 text-xs text-slate-500 self-start sm:self-auto">
+          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span>Última sincronización</span>
+          <span aria-hidden="true" className="text-slate-300">·</span>
+          <strong className="font-mono tabular-nums font-semibold text-slate-800">{formattedSyncDate}</strong>
         </div>
       </section>
 
-      {/* Slide-over Quick Quote Builder Drawer */}
-      {quoteDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Cotizador rápido de WhatsApp"
+      {/* Coherent Inventory KPI Strip (Acts as quick filter) */}
+      <section
+        aria-label="Resumen de inventario"
+        className="grid grid-cols-2 lg:grid-cols-5 gap-3"
+      >
+        <button
+          type="button"
+          onClick={() => setStockFilter('all')}
+          className={`text-left p-4 rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+            stockFilter === 'all'
+              ? 'bg-blue-50/70 border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
+              : 'bg-white border-slate-200/85 hover:border-slate-300'
+          }`}
         >
-          <div className="bg-white w-full max-w-md h-full flex flex-col shadow-2xl border-l border-slate-200">
-            <div className="flex items-center justify-between px-6 py-4 bg-slate-900 text-white">
-              <div className="flex items-center gap-2">
-                <ShoppingBag className="w-5 h-5 text-amber-400" />
-                <h2 className="text-base font-bold">Cotizador Rápido TecRuta</h2>
-              </div>
+          <div
+            className={`text-xs font-medium ${
+              stockFilter === 'all' ? 'text-[#0752CE]' : 'text-slate-500'
+            }`}
+          >
+            Total en API
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-950 mt-1">
+            {metrics.totalSkus}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            SKUs registrados
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter('in_stock')}
+          className={`text-left p-4 rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+            stockFilter === 'in_stock'
+              ? 'bg-blue-50/80 border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
+              : 'bg-white border-slate-200/85 hover:border-[#0752CE]/40'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              stockFilter === 'in_stock' ? 'text-[#0752CE]' : 'text-slate-500'
+            }`}
+          >
+            En stock
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-[#0752CE] mt-1">
+            {metrics.inStockSkus}
+          </div>
+          <div className="text-[11px] text-emerald-700 font-medium mt-0.5">
+            {metrics.inStockCards} fichas en PDF
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter('low_stock')}
+          className={`text-left p-4 rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+            stockFilter === 'low_stock'
+              ? 'bg-amber-50/85 border-amber-400/70 ring-1 ring-amber-400/20'
+              : 'bg-white border-slate-200/85 hover:border-amber-300'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              stockFilter === 'low_stock' ? 'text-amber-800' : 'text-slate-500'
+            }`}
+          >
+            Stock bajo (≤3)
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-1">
+            {lowStockCount}
+          </div>
+          <div className="text-[11px] text-amber-700/85 mt-0.5">
+            Por reponer
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter('out_of_stock')}
+          className={`text-left p-4 rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+            stockFilter === 'out_of_stock'
+              ? 'bg-rose-50/85 border-rose-400/70 ring-1 ring-rose-400/20'
+              : 'bg-white border-slate-200/85 hover:border-rose-300'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              stockFilter === 'out_of_stock' ? 'text-rose-800' : 'text-slate-500'
+            }`}
+          >
+            Agotados
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-rose-700 mt-1">
+            {metrics.outOfStockSkus}
+          </div>
+          <div className="text-[11px] text-rose-700/80 mt-0.5">
+            Excluidos del PDF
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStockFilter('custom')}
+          className={`col-span-2 lg:col-span-1 text-left p-4 rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all ${
+            stockFilter === 'custom'
+              ? 'bg-slate-100/90 border-slate-400/70 ring-1 ring-slate-400/15'
+              : 'bg-white border-slate-200/85 hover:border-slate-300'
+          }`}
+        >
+          <div
+            className={`text-xs font-medium ${
+              stockFilter === 'custom' ? 'text-slate-900' : 'text-slate-500'
+            }`}
+          >
+            Editados / Manuales
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
+            {customCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Protegidos al sincronizar
+          </div>
+        </button>
+      </section>
+
+      {/* Clean Search & Filter Bar */}
+      <section className="bg-white border border-slate-200/85 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+          <div className="md:col-span-5 relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Buscar por SKU, nombre o marca… (tecla /)"
+              aria-label="Buscar producto en inventario"
+              className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
+            />
+            {query && (
               <button
                 type="button"
-                onClick={() => setQuoteDrawerOpen(false)}
-                aria-label="Cerrar cotizador"
-                className="p-1.5 text-slate-300 hover:text-white rounded-lg"
+                onClick={() => setQuery('')}
+                aria-label="Limpiar búsqueda"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
               >
-                <X className="w-5 h-5" />
+                <X className="w-3.5 h-3.5" />
               </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
-              {quoteItems.length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-12">
-                  Aún no has agregado productos a la cotización.
-                </p>
-              ) : (
-                quoteItems.map((item) => (
-                  <div
-                    key={item.product.id}
-                    className="p-3.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-900 truncate">
-                        {item.product.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                        SKU: {item.product.sku} · {money(item.product.price)} c/u
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => updateQuoteQty(item.product.id, -1)}
-                        className="w-6 h-6 rounded bg-white border border-slate-300 text-xs font-bold"
-                      >
-                        -
-                      </button>
-                      <span className="text-xs font-mono font-bold w-5 text-center">
-                        {item.qty}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => updateQuoteQty(item.product.id, 1)}
-                        className="w-6 h-6 rounded bg-white border border-slate-300 text-xs font-bold"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            {quoteItems.length > 0 && (
-              <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-600">Total Cotizado</span>
-                  <strong className="text-xl font-extrabold font-mono tabular-nums text-[#0752CE]">
-                    {money(quoteTotal)}
-                  </strong>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(buildWhatsAppQuoteMessage());
-                      setCopiedQuote(true);
-                      setTimeout(() => setCopiedQuote(false), 2000);
-                    }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
-                  >
-                    {copiedQuote ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                    {copiedQuote ? 'Copiado' : 'Copiar Texto'}
-                  </button>
-                  <a
-                    href={whatsapp(validWhatsapps(s.whatsapps)[0] || '970855278', buildWhatsAppQuoteMessage())}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    Enviar WhatsApp
-                  </a>
-                </div>
-              </div>
             )}
           </div>
-        </div>
-      )}
-      {/* Quick-View Product Spotlight Modal */}
-      {quickViewState &&
-        (() => {
-          const { card: qCard, variantId } = quickViewState;
-          const activeProd =
-            qCard.variants.find((v) => v.id === variantId) || qCard.variants[0];
-          const allSpecs = facts(activeProd, 8);
-          const secName =
-            sections.find((sec) => sec[0] === qCard.section)?.[1] || qCard.section;
-          const discountPct =
-            activeProd.compareAtPrice && activeProd.compareAtPrice > activeProd.price
-              ? Math.round(
-                  ((activeProd.compareAtPrice - activeProd.price) /
-                    activeProd.compareAtPrice) *
-                    100
-                )
-              : 0;
-          const mainWhatsapp = validWhatsapps(s.whatsapps)[0] || '970855278';
 
-          return (
-            <div
-              className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-slate-900/60 backdrop-blur-xs"
-              role="dialog"
-              aria-modal="true"
-              aria-label={`Vista rápida de ${qCard.title}`}
-              onClick={() => setQuickViewState(null)}
+          <div className="md:col-span-2">
+            <select
+              value={brandFilter}
+              onChange={(e) => setBrandFilter(e.target.value)}
+              aria-label="Filtrar por marca"
+              className="w-full h-9 px-2.5 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:border-[#0752CE]"
             >
-              <div
-                className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 grid grid-cols-1 md:grid-cols-12"
-                onClick={(e) => e.stopPropagation()}
-              >
-                {/* Left Gallery Stage */}
-                <div className="md:col-span-5 bg-[#F5F8FC] border-b md:border-b-0 md:border-r border-slate-200 p-6 flex flex-col justify-between relative">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold uppercase tracking-wider text-[#0752CE]">
-                      {activeProd.brand} · {secName}
-                    </span>
-                    {discountPct >= 5 && (
-                      <span className="px-2 py-0.5 rounded bg-[#FFD02C] text-[#071936] font-extrabold font-mono text-[11px]">
-                        -{discountPct}% OFF
-                      </span>
-                    )}
-                  </div>
+              <option value="all">Todas las marcas ({availableBrands.length})</option>
+              {availableBrands.map(({ brand, count }) => (
+                <option key={brand} value={brand}>
+                  {brand} ({count})
+                </option>
+              ))}
+            </select>
+          </div>
 
-                  <div className="my-6 flex items-center justify-center min-h-[220px]">
-                    <img
-                      src={imageSource(activeProd)}
-                      alt={activeProd.name}
-                      referrerPolicy="no-referrer"
-                      className="max-h-64 w-full object-contain mix-blend-multiply"
-                    />
-                  </div>
+          <div className="md:col-span-3">
+            <select
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value)}
+              aria-label="Filtrar por categoría"
+              className="w-full h-9 px-2.5 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:border-[#0752CE]"
+            >
+              <option value="all">Todas las categorías</option>
+              {availableSections.map((sec) => (
+                <option key={sec.id} value={sec.id}>
+                  {sec.title} ({sec.count})
+                </option>
+              ))}
+            </select>
+          </div>
 
-                  <div className="pt-3 border-t border-slate-200/80 flex items-center justify-between text-xs text-slate-600">
-                    <span className="font-semibold text-emerald-700">
-                      Stock disponible: <strong className="font-mono">{activeProd.stock}</strong> unid.
-                    </span>
-                    <span className="font-mono text-slate-500">SKU: {activeProd.sku}</span>
-                  </div>
-                </div>
+          <div className="md:col-span-2">
+            <select
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as SortMode)}
+              aria-label="Ordenar productos"
+              className="w-full h-9 px-2.5 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:border-[#0752CE]"
+            >
+              <option value="name_asc">Nombre (A–Z)</option>
+              <option value="stock_asc">Stock (menor a mayor)</option>
+              <option value="stock_desc">Stock (mayor a menor)</option>
+              <option value="price_asc">Precio (menor a mayor)</option>
+              <option value="price_desc">Precio (mayor a menor)</option>
+              <option value="sku_asc">SKU (A–Z)</option>
+            </select>
+          </div>
+        </div>
 
-                {/* Right Specs & Purchase Module */}
-                <div className="md:col-span-7 p-6 sm:p-7 flex flex-col justify-between gap-5">
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <h2 className="text-xl sm:text-2xl font-display font-extrabold text-slate-900 leading-tight text-balance">
-                        {qCard.title}
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => setQuickViewState(null)}
-                        aria-label="Cerrar vista rápida"
-                        className="p-1.5 text-slate-400 hover:text-slate-900 rounded-lg border border-slate-200 shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <div className="font-mono tabular-nums">
+            Mostrando <strong className="text-slate-900">{visibleProducts.length}</strong> de{' '}
+            <strong className="text-slate-900">{filteredProducts.length}</strong>{' '}
+            {filteredProducts.length === 1 ? 'SKU' : 'SKUs'}
+            {filteredProducts.length !== data.products.length && (
+              <span> (total en API: {data.products.length})</span>
+            )}
+          </div>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs font-semibold text-[#0752CE] hover:underline"
+            >
+              Limpiar filtros
+            </button>
+          )}
+        </div>
+      </section>
 
-                    {qCard.description && (
-                      <p className="text-sm text-slate-600 leading-relaxed">
-                        {qCard.description}
-                      </p>
-                    )}
+      {/* Inventory List / Table */}
+      {filteredProducts.length === 0 ? (
+        <section className="bg-white border border-slate-200/85 rounded-2xl p-10 shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-center space-y-2">
+          <Package className="w-8 h-8 text-slate-300 mx-auto" />
+          <p className="text-sm font-semibold text-slate-800">
+            No se encontraron productos con estos filtros
+          </p>
+          <p className="text-xs text-slate-500">
+            Prueba cambiando el término de búsqueda o el filtro de stock.
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] rounded-lg"
+            >
+              Restablecer filtros
+            </button>
+          )}
+        </section>
+      ) : (
+        <section className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Producto</th>
+                  <th className="py-3 px-3">SKU</th>
+                  <th className="py-3 px-3 hidden lg:table-cell">Marca / Categoría</th>
+                  <th className="py-3 px-3 text-right">Precio</th>
+                  <th className="py-3 px-3 text-center">Stock</th>
+                  <th className="py-3 px-4 text-right">Acción</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {visibleProducts.map((p) => {
+                  const stock = Number(p.stock) || 0;
+                  const brand = displayBrand(p);
+                  const secTitle = sectionMap.get(classify(p)) || p.category || 'Sin categoría';
+                  const isHidden = hiddenSet.has(p.id);
+                  const hasDiscount = Boolean(p.compareAtPrice && p.compareAtPrice > p.price);
+                  const storeLink = p.slug ? productUrl(p) : '';
 
-                    {qCard.variants.length > 1 && (
-                      <div className="space-y-2">
-                        <span className="block text-xs font-bold text-slate-700">
-                          Selecciona una opción ({qCard.variants.length}):
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          {qCard.variants.map((v) => {
-                            const isSel = v.id === activeProd.id;
-                            return (
-                              <button
-                                key={v.id}
-                                type="button"
-                                onClick={() =>
-                                  setQuickViewState({ card: qCard, variantId: v.id })
-                                }
-                                className={`px-3 py-1.5 text-xs rounded-lg border transition-colors flex items-center gap-2 ${
-                                  isSel
-                                    ? 'border-[#0752CE] bg-blue-50 text-[#0752CE] font-bold'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
-                                }`}
-                              >
-                                <span>{label(v, qCard.labels)}</span>
-                                <span className="font-mono tabular-nums font-bold">
-                                  {money(v.price)}
+                  return (
+                    <tr
+                      key={p.id}
+                      className="hover:bg-slate-50/80 transition-colors"
+                    >
+                      <td className="py-2.5 px-4 max-w-md">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <InventoryThumb src={imageSource(p)} alt={p.name} />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-slate-900 line-clamp-2 leading-snug">
+                              {p.name}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px]">
+                              <span className="lg:hidden font-bold text-[#0752CE]">{brand}</span>
+                              {p.isManual && (
+                                <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0752CE] font-bold">
+                                  Manual
                                 </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {allSpecs.length > 0 && (
-                      <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                        <span className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-                          Especificaciones técnicas
-                        </span>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                          {allSpecs.map((sp) => (
-                            <div
-                              key={sp.label}
-                              className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/70 text-xs"
-                            >
-                              <span className="block text-[10px] font-bold uppercase text-slate-500">
-                                {clean(sp.label)}
-                              </span>
-                              <span className="font-semibold text-slate-900">
-                                {clean(sp.value)}
-                              </span>
+                              )}
+                              {!p.isManual && p.isModified && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold">
+                                  Editado
+                                </span>
+                              )}
+                              {isHidden && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">
+                                  Oculto en PDF
+                                </span>
+                              )}
                             </div>
-                          ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
+                      </td>
 
-                  {/* Sticky Bottom Purchase Bar */}
-                  <div className="pt-4 border-t border-slate-200 space-y-3">
-                    <div className="flex flex-wrap items-end justify-between gap-3">
-                      <div>
-                        {activeProd.compareAtPrice &&
-                          activeProd.compareAtPrice > activeProd.price && (
-                            <div className="flex items-center gap-2 text-xs">
-                              <del className="font-mono text-slate-400">
-                                Antes {money(activeProd.compareAtPrice)}
-                              </del>
-                              <span className="font-bold text-emerald-700">
-                                Ahorras {money(activeProd.compareAtPrice - activeProd.price)}
-                              </span>
-                            </div>
-                          )}
-                        <div className="text-3xl font-extrabold font-mono tabular-nums text-[#0752CE]">
-                          {money(activeProd.price)}
+                      <td className="py-2.5 px-3 font-mono tabular-nums text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                        {p.sku || '—'}
+                      </td>
+
+                      <td className="py-2.5 px-3 hidden lg:table-cell whitespace-nowrap">
+                        <div className="font-bold text-slate-800">{brand}</div>
+                        <div className="text-[11px] text-slate-500">{secTitle}</div>
+                      </td>
+
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-bold text-slate-900">
+                          {money(p.price, cur)}
                         </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setQuickViewState(null);
-                          onEditProduct(activeProd);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        <span>Editar datos</span>
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          addToQuote(activeProd, label(activeProd, qCard.labels));
-                          setQuickViewState(null);
-                        }}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold text-slate-900 bg-[#FFD02C] hover:bg-[#FACC15] rounded-lg transition-colors"
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span>+ Al Cotizador</span>
-                      </button>
-                      <a
-                        href={whatsapp(
-                          mainWhatsapp,
-                          `Hola TecRuta, quiero consultar por ${activeProd.name} (SKU: ${activeProd.sku}) - ${money(activeProd.price)}`
+                        {hasDiscount && p.compareAtPrice && (
+                          <div className="text-[10px] text-slate-400 line-through">
+                            {money(p.compareAtPrice, cur)}
+                          </div>
                         )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
-                      >
-                        <MessageCircle className="w-4 h-4" />
-                        <span>Pedir WhatsApp</span>
-                      </a>
-                      <a
-                        href={productUrl(activeProd)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold text-white bg-[#0752CE] hover:bg-[#063E9B] rounded-lg transition-colors"
-                      >
-                        <span>Ver en tienda</span>
-                        <ArrowUpRight className="w-4 h-4" />
-                      </a>
-                    </div>
-                  </div>
-                </div>
+                      </td>
+
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-bold ${
+                            stock <= 0
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : stock <= 3
+                              ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          }`}
+                        >
+                          {stock <= 0 ? 'Agotado (0)' : `${stock} unid.`}
+                        </span>
+                      </td>
+
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onEditProduct(p)}
+                            aria-label={`Editar ${p.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 bg-white border border-slate-200 hover:border-[#0752CE] hover:text-[#0752CE] rounded-lg transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Editar</span>
+                          </button>
+                          {storeLink && (
+                            <a
+                              href={storeLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Ver ${p.name} en tecruta.com`}
+                              title="Ver en tecruta.com"
+                              className="p-1.5 text-slate-400 hover:text-[#0752CE] hover:bg-slate-100 rounded-lg transition-colors"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </a>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {filteredProducts.length > visibleProducts.length && (
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs">
+              <span className="text-slate-500 font-mono tabular-nums">
+                Restan {filteredProducts.length - visibleProducts.length} SKUs por mostrar
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 font-bold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg"
+                >
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  <span>Mostrar {PAGE_SIZE} más</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(filteredProducts.length)}
+                  className="px-3 py-1.5 font-bold text-[#0752CE] hover:underline"
+                >
+                  Ver todos ({filteredProducts.length})
+                </button>
               </div>
             </div>
-          );
-        })()}
+          )}
+        </section>
+      )}
     </div>
   );
 }
