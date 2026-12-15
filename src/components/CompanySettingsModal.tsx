@@ -10,10 +10,14 @@ import {
   Star,
   Upload,
   RotateCcw,
-  FileText,
   Mail,
   MapPin,
   User,
+  Wallet,
+  Landmark,
+  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   type Settings,
@@ -23,6 +27,7 @@ import {
   parseWhatsappListInput,
   setPrimaryWhatsapp,
 } from '../lib/catalog';
+import { formatNoteDateDisplay, getLimaDateAndTime } from '../lib/salesNote';
 import { TecrutaMonogram } from './SalesNoteDocument';
 
 type Props = {
@@ -95,6 +100,16 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
   const [defaultSeller, setDefaultSeller] = useState(initial.defaultSeller);
   const [logo, setLogo] = useState(initial.logo || '');
   const [whatsapps, setWhatsapps] = useState<string[]>(initial.whatsapps);
+  const [yapePlin, setYapePlin] = useState(initial.yapePlin || '');
+  const [bankAccounts, setBankAccounts] = useState(initial.bankAccounts || '');
+  const [warrantyText, setWarrantyText] = useState(initial.warrantyText || '');
+  const [showOptionalPaymentSection, setShowOptionalPaymentSection] = useState(
+    Boolean(
+      (initial.yapePlin || '').trim() ||
+        (initial.bankAccounts || '').trim() ||
+        (initial.warrantyText || '').trim()
+    )
+  );
   const [newWhatsappInput, setNewWhatsappInput] = useState('');
   const [whatsappError, setWhatsappError] = useState('');
   const [logoError, setLogoError] = useState('');
@@ -163,17 +178,39 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
       companyName: companyName.trim() || 'TECRUTA',
       ruc: ruc.trim(),
       addressLine1: addressLine1.trim(),
-      website: website.trim().replace(/^https?:\/\//i, '') || 'tecruta.com',
+      website: website.trim().replace(/^https?:\/\//i, ''),
       email: email.trim(),
       whatsapps: finalWhatsapps,
       defaultSeller: defaultSeller.trim(),
       logo,
+      yapePlin: yapePlin.trim(),
+      bankAccounts: bankAccounts.trim(),
+      warrantyText: warrantyText.trim(),
     });
   }
 
+  // Live preview values (strictly hiding any empty optional field)
+  const previewName = companyName.trim() || 'TECRUTA';
+  const previewRuc = ruc.trim();
+  const previewAddress = addressLine1.trim();
+  const previewPhones = whatsapps.map((p) => formatPhoneDisplay(p)).filter(Boolean).join(' / ');
+  const previewEmail = email.trim().toLowerCase();
+  const previewWebsite = website.trim().replace(/^https?:\/\//i, '').toLowerCase();
+  const previewContactLine = [
+    previewPhones ? `WhatsApp: ${previewPhones}` : '',
+    previewEmail,
+    previewWebsite,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+  const previewDate = formatNoteDateDisplay(getLimaDateAndTime().dueDate);
+  const optionalFilledCount = [yapePlin, bankAccounts, warrantyText].filter(
+    (v) => v.trim().length > 0
+  ).length;
+
   return (
     <div
-      className="no-print fixed inset-0 z-50 bg-[#111111]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="no-print fixed inset-0 z-50 bg-[#2B2B2B]/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="company-settings-title"
@@ -181,100 +218,175 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white text-[#111111] rounded-2xl border border-[#E5E5E5] shadow-[0_24px_60px_rgba(17,17,17,0.22)] w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white text-[#2B2B2B] rounded-t-2xl sm:rounded-2xl border border-[#DDDDDD] shadow-[0_24px_60px_rgba(43,43,43,0.22)] w-full max-w-2xl max-h-[94dvh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+        {/* Mobile Sheet Grab Indicator */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-1 bg-white shrink-0">
+          <span aria-hidden="true" className="w-10 h-1 rounded-full bg-[#DDDDDD]" />
+        </div>
+
         {/* Modal Header */}
-        <header className="flex items-start justify-between gap-4 px-6 py-4 border-b border-[#E5E5E5] bg-white shrink-0">
-          <div className="flex items-start gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#111111] text-white flex items-center justify-center shrink-0 mt-0.5">
+        <header className="flex items-start justify-between gap-3 px-4 sm:px-6 py-3.5 sm:py-4 border-b border-[#DDDDDD] bg-white shrink-0">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-[#F3F3F3] border border-[#DDDDDD] text-[#2B2B2B] flex items-center justify-center shrink-0 mt-0.5">
               <Building2 className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h2
                 id="company-settings-title"
-                className="text-base font-display font-bold tracking-tight text-[#111111]"
+                className="text-base font-display font-bold tracking-tight text-[#2B2B2B] leading-tight"
               >
-                Configuración de empresa y WhatsApp
+                Datos de Empresa
               </h2>
-              <p className="text-xs text-[#404040] mt-0.5">
-                Perfil corporativo compartido para Nota de Venta y Estudio PDF / PNG.
+              <p className="text-xs text-[#6B6B6B] mt-0.5">
+                Un solo lugar para tus datos. Lo que dejes vacío no aparecerá en la nota.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar configuración de empresa"
-            className="p-1.5 rounded-lg text-[#404040] hover:text-[#111111] hover:bg-[#F5F5F5] transition-colors"
+            aria-label="Cerrar datos de empresa"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-[#6B6B6B] hover:text-[#2B2B2B] hover:bg-[#F3F3F3] transition-colors shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </header>
 
-        {/* Scrollable Organized Sections */}
+        {/* Scrollable Mobile-Friendly Form */}
         <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-          <div className="overflow-y-auto px-6 py-5 space-y-5 bg-[#F5F5F5]">
-            {/* SECTION 1: IDENTIDAD EMPRESARIAL */}
-            <section className="bg-white border border-[#E5E5E5] rounded-xl p-4 space-y-4">
-              <div className="flex items-center gap-2 pb-2.5 border-b border-[#E5E5E5]">
-                <span className="w-5 h-5 rounded bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                  01
+          <div className="overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 space-y-4 bg-[#F3F3F3]">
+            {/* LIVE HEADER PREVIEW OF THE SALES NOTE */}
+            <section
+              aria-label="Vista previa de cabecera de nota"
+              data-testid="company-header-live-preview"
+              className="bg-white border border-[#DDDDDD] rounded-xl p-3.5 sm:p-4 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-[#6B6B6B]">
+                  Vista previa en vivo · Cabecera de Nota de Venta
                 </span>
-                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#111111]">
-                  Identidad empresarial
+                <span className="text-[11px] text-[#6B6B6B]">
+                  Vacío = oculto
+                </span>
+              </div>
+
+              <div className="border border-[#DDDDDD] rounded-lg p-3.5 sm:p-4 bg-white">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3.5">
+                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                    {logo ? (
+                      <div className="shrink-0 h-12 max-w-[128px] flex items-center justify-start">
+                        <img
+                          src={logo}
+                          alt={`Logotipo ${previewName}`}
+                          className="max-h-12 max-w-[128px] w-auto object-contain grayscale brightness-[1.14] contrast-[0.9]"
+                        />
+                      </div>
+                    ) : (
+                      <TecrutaMonogram className="w-11 h-11 shrink-0" />
+                    )}
+
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="text-sm sm:text-base font-bold tracking-tight text-[#2B2B2B] uppercase leading-tight break-words">
+                        {previewName}
+                      </p>
+                      {previewRuc && (
+                        <p className="text-[11px] font-semibold font-mono tabular-nums text-[#2B2B2B]">
+                          RUC {previewRuc}
+                        </p>
+                      )}
+                      {previewAddress && (
+                        <p className="text-[11px] text-[#6B6B6B] leading-snug break-words">
+                          {previewAddress}
+                        </p>
+                      )}
+                      {previewContactLine && (
+                        <p className="text-[11px] text-[#6B6B6B] leading-snug break-words">
+                          {previewContactLine}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Soft Charcoal Number & Date Box */}
+                  <div className="shrink-0 sm:w-[168px] border border-[#DDDDDD] rounded overflow-hidden bg-white">
+                    <div className="bg-[#F3F3F3] border-b border-[#DDDDDD] py-1 px-2.5 text-center">
+                      <p className="text-[9.5px] font-bold tracking-[0.14em] uppercase text-[#2B2B2B]">
+                        NOTA DE VENTA
+                      </p>
+                    </div>
+                    <div className="py-2 px-2.5 text-center space-y-0.5">
+                      <p className="text-xs font-bold font-mono tabular-nums text-[#2B2B2B]">
+                        NV01-00000001
+                      </p>
+                      <p className="text-[10px] font-mono tabular-nums text-[#6B6B6B]">
+                        Fecha: {previewDate}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* SECTION 1: IDENTIDAD Y LOGO */}
+            <section className="bg-white border border-[#DDDDDD] rounded-xl p-4 space-y-4">
+              <div className="pb-2.5 border-b border-[#DDDDDD]">
+                <h3 className="text-xs font-bold text-[#2B2B2B]">
+                  1. Identidad y logotipo
                 </h3>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                <label className="sm:col-span-7 block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
-                    Razón social / Nombre comercial
+                <label className="sm:col-span-7 block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B]">
+                    Nombre comercial / Razón social
                   </span>
                   <input
                     type="text"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     placeholder="TECRUTA"
-                    className="w-full h-9 px-3 text-xs font-medium text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs font-medium text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                 </label>
 
-                <label className="sm:col-span-5 block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
-                    RUC
+                <label className="sm:col-span-5 block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B]">
+                    RUC <span className="font-normal">(opcional)</span>
                   </span>
                   <input
                     type="text"
+                    inputMode="numeric"
                     value={ruc}
                     onChange={(e) => setRuc(e.target.value)}
-                    placeholder="20XXXXXXXXX (opcional)"
-                    className="w-full h-9 px-3 text-xs font-mono tabular-nums text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    placeholder="20XXXXXXXXX"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs font-mono tabular-nums text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                 </label>
               </div>
 
-              {/* Logo Upload & Monochrome Preview */}
-              <div className="pt-3 border-t border-[#E5E5E5]">
+              {/* Logo Upload */}
+              <div className="pt-3 border-t border-[#DDDDDD]">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-16 h-12 rounded-lg bg-[#F5F5F5] border border-[#E5E5E5] flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
+                    <div className="w-16 h-12 rounded-lg bg-[#F3F3F3] border border-[#DDDDDD] flex items-center justify-center p-1.5 shrink-0 overflow-hidden">
                       {logo ? (
                         <img
                           src={logo}
                           alt="Vista previa del logotipo"
-                          className="max-h-full max-w-full object-contain grayscale contrast-125"
+                          className="max-h-full max-w-full object-contain grayscale brightness-[1.14] contrast-[0.9]"
                         />
                       ) : (
                         <TecrutaMonogram className="w-8 h-8" />
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold text-[#111111]">
-                        Logotipo para documentos
+                      <p className="text-xs font-semibold text-[#2B2B2B]">
+                        Logotipo
                       </p>
-                      <p className="text-[11px] text-[#404040] mt-0.5">
+                      <p className="text-[11px] text-[#6B6B6B] mt-0.5">
                         {logo
-                          ? 'Logotipo personalizado activo (se adapta a blanco y negro en la Nota A4).'
-                          : 'Usando emblema monocromático TECRUTA predeterminado.'}
+                          ? 'Logo propio activo en gris carbón.'
+                          : 'Emblema TECRUTA en gris carbón por defecto.'}
                       </p>
                     </div>
                   </div>
@@ -292,9 +404,9 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                       type="button"
                       disabled={logoProcessing}
                       onClick={() => logoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-10 sm:h-9 px-3.5 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
                     >
-                      <Upload className="w-3.5 h-3.5 text-[#404040]" />
+                      <Upload className="w-3.5 h-3.5 text-[#6B6B6B]" />
                       <span>{logoProcessing ? 'Procesando…' : logo ? 'Cambiar logo' : 'Subir logo'}</span>
                     </button>
 
@@ -306,57 +418,48 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                           setLogoError('');
                         }}
                         title="Restaurar emblema TECRUTA predeterminado"
-                        className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-semibold text-[#404040] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111] rounded-lg transition-colors whitespace-nowrap"
+                        className="inline-flex items-center justify-center gap-1 h-10 sm:h-9 px-3 text-xs font-semibold text-[#6B6B6B] bg-[#F3F3F3] border border-[#DDDDDD] hover:border-[#2B2B2B] hover:text-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
                       >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Restaurar</span>
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Quitar</span>
                       </button>
                     )}
                   </div>
                 </div>
                 {logoError && (
-                  <p role="alert" className="text-[11px] font-medium text-[#111111] mt-2">
+                  <p role="alert" className="text-xs font-medium text-[#2B2B2B] mt-2">
                     {logoError}
                   </p>
                 )}
               </div>
             </section>
 
-            {/* SECTION 2: CONTACTO (WhatsApp Numbers + Email) */}
-            <section className="bg-white border border-[#E5E5E5] rounded-xl p-4 space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#E5E5E5]">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                    02
-                  </span>
-                  <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#111111]">
-                    Contacto
-                  </h3>
-                </div>
-                <span className="text-[11px] font-mono text-[#404040]">
-                  {whatsapps.length} {whatsapps.length === 1 ? 'número activo' : 'números activos'}
+            {/* SECTION 2: CONTACTO, DIRECCIÓN Y VENDEDOR */}
+            <section className="bg-white border border-[#DDDDDD] rounded-xl p-4 space-y-4">
+              <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#DDDDDD]">
+                <h3 className="text-xs font-bold text-[#2B2B2B]">
+                  2. Contacto, ubicación y vendedor
+                </h3>
+                <span className="text-[11px] font-mono text-[#6B6B6B]">
+                  {whatsapps.length} WhatsApp
                 </span>
               </div>
 
-              {/* Interactive WhatsApp Numbers Manager */}
+              {/* WhatsApp Numbers Manager */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="company-whatsapp-add"
-                    className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040] inline-flex items-center gap-1.5"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-[#111111]" />
-                    <span>Números de WhatsApp</span>
-                  </label>
-                  <span className="text-[11px] text-[#404040]">
-                    El número principal aparece primero en PDF, QR y Nota de Venta
-                  </span>
-                </div>
+                <label
+                  htmlFor="company-whatsapp-add"
+                  className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#6B6B6B]" />
+                  <span>Números de WhatsApp (el principal genera el QR al pie)</span>
+                </label>
 
                 <div className="flex items-center gap-2">
                   <input
                     id="company-whatsapp-add"
-                    type="text"
+                    type="tel"
+                    inputMode="tel"
                     value={newWhatsappInput}
                     onChange={(e) => {
                       setNewWhatsappInput(e.target.value);
@@ -368,13 +471,13 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                         handleAddWhatsapp();
                       }
                     }}
-                    placeholder="Agregar número (ej. 970855278)…"
-                    className="flex-1 h-9 px-3 text-xs font-mono text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    placeholder="Ej. 970855278"
+                    className="flex-1 h-11 sm:h-10 px-3 text-sm sm:text-xs font-mono text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                   <button
                     type="button"
                     onClick={handleAddWhatsapp}
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#111111] hover:bg-[#404040] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 h-11 sm:h-10 px-4 text-xs font-semibold text-white bg-[#2B2B2B] hover:bg-[#404040] rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Agregar</span>
@@ -382,36 +485,35 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                 </div>
 
                 {whatsappError && (
-                  <p role="alert" className="text-[11px] font-medium text-[#111111]">
+                  <p role="alert" className="text-xs font-medium text-[#2B2B2B]">
                     {whatsappError}
                   </p>
                 )}
 
                 {whatsapps.length === 0 ? (
-                  <div className="px-3.5 py-3 bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg text-xs text-[#404040]">
-                    No hay números de WhatsApp configurados. Agrega al menos uno arriba.
-                  </div>
+                  <p className="px-3.5 py-2.5 bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-xs text-[#6B6B6B]">
+                    Sin WhatsApp configurado (no se mostrará teléfono ni QR en la nota).
+                  </p>
                 ) : (
                   <ul
                     aria-label="Lista de números de WhatsApp configurados"
-                    className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-lg overflow-hidden bg-white"
+                    className="divide-y divide-[#DDDDDD] border border-[#DDDDDD] rounded-lg overflow-hidden bg-white"
                   >
                     {whatsapps.map((phone, idx) => {
                       const isPrimary = idx === 0;
                       return (
                         <li
                           key={phone}
-                          className={`px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                            isPrimary ? 'bg-[#F5F5F5]' : 'bg-white'
+                          className={`px-3.5 py-2.5 flex items-center justify-between gap-2 ${
+                            isPrimary ? 'bg-[#F3F3F3]/70' : 'bg-white'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <Phone className="w-3.5 h-3.5 text-[#404040] shrink-0" />
-                            <span className="font-mono tabular-nums text-xs font-bold text-[#111111]">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="font-mono tabular-nums text-sm sm:text-xs font-bold text-[#2B2B2B]">
                               {formatPhoneDisplay(phone)}
                             </span>
                             {isPrimary && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-[#111111] text-white rounded">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-white border border-[#DDDDDD] text-[#2B2B2B] rounded">
                                 <Star className="w-2.5 h-2.5 fill-current" />
                                 <span>Principal</span>
                               </span>
@@ -423,16 +525,16 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                               <button
                                 type="button"
                                 onClick={() => handleSetPrimaryWhatsapp(idx)}
-                                className="px-2.5 py-1 text-[11px] font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] rounded-md transition-colors whitespace-nowrap"
+                                className="h-9 sm:h-7 px-2.5 text-[11px] font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-md transition-colors whitespace-nowrap"
                               >
-                                Hacer principal
+                                Principal
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => handleRemoveWhatsapp(idx)}
                               aria-label={`Quitar WhatsApp ${formatPhoneDisplay(phone)}`}
-                              className="p-1.5 text-[#404040] hover:text-[#111111] hover:bg-[#E5E5E5]/60 rounded-md transition-colors"
+                              className="min-w-[36px] min-h-[36px] sm:min-w-[30px] sm:min-h-[30px] flex items-center justify-center text-[#6B6B6B] hover:text-[#2B2B2B] hover:bg-[#F3F3F3] rounded-md transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -442,125 +544,163 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                     })}
                   </ul>
                 )}
+              </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#404040] pt-0.5">
-                  <span>Línea de contacto en documentos:</span>
-                  <span className="font-mono font-semibold text-[#111111]">
-                    {whatsapps.length > 0
-                      ? whatsapps.map((p) => formatPhoneDisplay(p)).join(' / ')
-                      : 'Sin números'}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2 border-t border-[#DDDDDD]">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Correo electrónico</span>
                   </span>
-                </div>
-              </div>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="ventas@tecruta.com (opcional)"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                  />
+                </label>
 
-              {/* Email */}
-              <label className="block space-y-1 pt-2 border-t border-[#E5E5E5]">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040] inline-flex items-center gap-1.5">
-                  <Mail className="w-3.5 h-3.5 text-[#111111]" />
-                  <span>Correo electrónico</span>
-                </span>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="ventas@tecruta.com (opcional)"
-                  className="w-full h-9 px-3 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
-                />
-              </label>
-            </section>
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5" />
+                    <span>Página web</span>
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="url"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    placeholder="tecruta.com (opcional)"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs font-mono text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                  />
+                </label>
 
-            {/* SECTION 3: INFORMACIÓN COMERCIAL */}
-            <section className="bg-white border border-[#E5E5E5] rounded-xl p-4 space-y-3.5">
-              <div className="flex items-center gap-2 pb-2.5 border-b border-[#E5E5E5]">
-                <span className="w-5 h-5 rounded bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                  03
-                </span>
-                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#111111]">
-                  Información comercial
-                </h3>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                <label className="sm:col-span-7 block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040] inline-flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5 text-[#111111]" />
-                    <span>Dirección fiscal o comercial</span>
+                <label className="sm:col-span-2 block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Dirección</span>
                   </span>
                   <input
                     type="text"
                     value={addressLine1}
                     onChange={(e) => setAddressLine1(e.target.value)}
-                    placeholder="Ej. Av. Principal 123, Lima (opcional)"
-                    className="w-full h-9 px-3 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    placeholder="Ej. Lima, Perú (opcional)"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                 </label>
 
-                <label className="sm:col-span-5 block space-y-1">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040] inline-flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-[#111111]" />
-                    <span>Página web</span>
+                <label className="sm:col-span-2 block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5" />
+                    <span>Vendedor por defecto</span>
                   </span>
                   <input
                     type="text"
-                    value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
-                    placeholder="tecruta.com"
-                    className="w-full h-9 px-3 text-xs font-mono text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    value={defaultSeller}
+                    onChange={(e) => setDefaultSeller(e.target.value)}
+                    placeholder="Nombre que aparece por defecto en nuevas notas (opcional)"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                 </label>
               </div>
             </section>
 
-            {/* SECTION 4: PERSONALIZACIÓN DE DOCUMENTOS */}
-            <section className="bg-white border border-[#E5E5E5] rounded-xl p-4 space-y-3.5">
-              <div className="flex items-center gap-2 pb-2.5 border-b border-[#E5E5E5]">
-                <span className="w-5 h-5 rounded bg-[#111111] text-white font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
-                  04
+            {/* SECTION 3 (OPTIONAL COLLAPSIBLE): YAPE/PLIN, CUENTAS BANCARIAS Y GARANTÍA */}
+            <section className="bg-white border border-[#DDDDDD] rounded-xl overflow-hidden">
+              <button
+                type="button"
+                aria-expanded={showOptionalPaymentSection}
+                onClick={() => setShowOptionalPaymentSection((v) => !v)}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#F3F3F3]/60 transition-colors"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#2B2B2B]">
+                    3. Yape/Plin, cuentas bancarias y garantía <span className="font-normal text-[#6B6B6B]">(opcional)</span>
+                  </p>
+                  <p className="text-[11px] text-[#6B6B6B] mt-0.5">
+                    {optionalFilledCount > 0
+                      ? `${optionalFilledCount} ${optionalFilledCount === 1 ? 'campo configurado' : 'campos configurados'} · Cuentas solo salen si hay saldo pendiente.`
+                      : 'Se muestran en "Cómo pagar" (solo con saldo pendiente) y al pie de la nota.'}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#2B2B2B] shrink-0">
+                  <span>{showOptionalPaymentSection ? 'Ocultar' : 'Editar'}</span>
+                  {showOptionalPaymentSection ? (
+                    <ChevronUp className="w-4 h-4 text-[#6B6B6B]" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#6B6B6B]" />
+                  )}
                 </span>
-                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-[#111111]">
-                  Personalización de documentos
-                </h3>
-              </div>
+              </button>
 
-              <label className="block space-y-1">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040] inline-flex items-center gap-1.5">
-                  <User className="w-3.5 h-3.5 text-[#111111]" />
-                  <span>Vendedor predeterminado</span>
-                </span>
-                <input
-                  type="text"
-                  value={defaultSeller}
-                  onChange={(e) => setDefaultSeller(e.target.value)}
-                  placeholder="Se completa automáticamente al crear nuevas notas"
-                  className="w-full h-9 px-3 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
-                />
-              </label>
+              {showOptionalPaymentSection && (
+                <div className="px-4 pb-4 pt-3 border-t border-[#DDDDDD] space-y-3.5">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                      <Wallet className="w-3.5 h-3.5" />
+                      <span>Yape / Plin</span>
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={yapePlin}
+                      onChange={(e) => setYapePlin(e.target.value)}
+                      placeholder="Ej. Yape / Plin: 970 855 278 (Titular: TecRuta)"
+                      className="w-full px-3 py-2.5 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                    />
+                  </label>
 
-              <div className="flex items-start gap-2.5 px-3 py-2.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg text-[11px] text-[#404040]">
-                <FileText className="w-3.5 h-3.5 text-[#111111] shrink-0 mt-0.5" />
-                <p className="leading-relaxed">
-                  Los cambios se sincronizan en el catálogo PDF / PNG y se aplican a nuevas Notas
-                  de Venta. <strong className="text-[#111111]">Las notas guardadas anteriormente conservan intactos sus datos históricos.</strong>
-                </p>
-              </div>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                      <Landmark className="w-3.5 h-3.5" />
+                      <span>Cuentas bancarias</span>
+                    </span>
+                    <textarea
+                      rows={3}
+                      value={bankAccounts}
+                      onChange={(e) => setBankAccounts(e.target.value)}
+                      placeholder={'Ej. BCP Soles: 191-XXXXXXXX-0-XX\nCCI: 002191XXXXXXXXXXXXXX'}
+                      className="w-full px-3 py-2.5 text-sm sm:text-xs font-mono text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                    />
+                  </label>
+
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-semibold text-[#6B6B6B] inline-flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Garantía o condiciones (pie de la nota)</span>
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={warrantyText}
+                      onChange={(e) => setWarrantyText(e.target.value)}
+                      placeholder="Ej. Garantía por fallas de fábrica. Conservar esta nota para soporte o cambios."
+                      className="w-full px-3 py-2.5 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                    />
+                  </label>
+                </div>
+              )}
             </section>
+
+            <p className="text-[11px] text-[#6B6B6B] px-1">
+              Los cambios se aplican a nuevas notas. Las notas guardadas anteriormente conservan sus datos originales.
+            </p>
           </div>
 
-          {/* Sticky Monochrome Footer */}
-          <footer className="px-6 py-3.5 border-t border-[#E5E5E5] bg-white flex items-center justify-end gap-2.5 shrink-0">
+          {/* Sticky Mobile-Friendly Footer */}
+          <footer className="px-4 sm:px-6 py-3.5 border-t border-[#DDDDDD] bg-white flex items-center justify-end gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="h-9 px-4 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] rounded-lg transition-colors"
+              className="flex-1 sm:flex-none h-11 sm:h-9 px-4 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg transition-colors"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="inline-flex items-center gap-1.5 h-9 px-5 text-xs font-semibold text-white bg-[#111111] hover:bg-[#404040] rounded-lg transition-colors"
+              className="flex-[1.5] sm:flex-none inline-flex items-center justify-center gap-1.5 h-11 sm:h-9 px-5 text-xs font-semibold text-white bg-[#2B2B2B] hover:bg-[#404040] rounded-lg transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Guardar configuración</span>
+              <span>Guardar datos</span>
             </button>
           </footer>
         </form>

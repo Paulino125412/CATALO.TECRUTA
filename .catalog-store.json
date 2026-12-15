@@ -445,10 +445,13 @@
       "phone": "919 147 293",
       "defaultSeller": "",
       "series": "NV01",
-      "correlative": 1
+      "correlative": 1,
+      "yapePlin": "",
+      "bankAccounts": "",
+      "warrantyText": ""
     }
   },
-  "revision": 81,
+  "revision": 85,
   "products": [
     {
       "id": "cmx83rhxs005l9id876xfjwsj",

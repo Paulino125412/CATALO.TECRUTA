@@ -33,6 +33,9 @@ export type SaleNoteCompany = {
   email: string;
   phone: string;
   logo?: string;
+  yapePlin?: string;
+  bankAccounts?: string;
+  warrantyText?: string;
 };
 
 export type SaleNoteClient = {
@@ -467,6 +470,15 @@ export function loadSavedCompany(
       email: cleanLegacyPlaceholder(parsed.email, LEGACY_PLACEHOLDER_EMAILS),
       phone: (parsed.phone ?? fallback.phone).trim(),
       ...(resolvedLogo ? { logo: resolvedLogo } : {}),
+      ...(typeof parsed.yapePlin === 'string' && parsed.yapePlin.trim()
+        ? { yapePlin: parsed.yapePlin.trim() }
+        : {}),
+      ...(typeof parsed.bankAccounts === 'string' && parsed.bankAccounts.trim()
+        ? { bankAccounts: parsed.bankAccounts.trim() }
+        : {}),
+      ...(typeof parsed.warrantyText === 'string' && parsed.warrantyText.trim()
+        ? { warrantyText: parsed.warrantyText.trim() }
+        : {}),
     };
   } catch {
     return safeLogo ? { ...fallback, logo: safeLogo } : fallback;
@@ -488,18 +500,24 @@ export function resolveSalesNoteDefaults(
   const safeLogo = sanitizeCompanyLogo(settings.logo);
 
   if (savedProfile) {
+    const resolvedWebsite =
+      savedProfile.addressLine2 !== undefined ? savedProfile.addressLine2.trim() : normalizedWebsiteUpper;
+    const resolvedYapePlin = (savedProfile.yapePlin || '').trim();
+    const resolvedBankAccounts = (savedProfile.bankAccounts || '').trim();
+    const resolvedWarrantyText = (savedProfile.warrantyText || '').trim();
+
     return {
       company: {
         name: savedProfile.companyName || 'TECRUTA',
         ruc: savedProfile.ruc || '',
         addressLine1: savedProfile.addressLine1 || '',
-        addressLine2:
-          savedProfile.addressLine2 !== undefined && savedProfile.addressLine2 !== ''
-            ? savedProfile.addressLine2
-            : normalizedWebsiteUpper,
+        addressLine2: resolvedWebsite,
         email: savedProfile.email || '',
         phone: syncedWhatsappPhone || savedProfile.phone || '',
         ...(safeLogo ? { logo: safeLogo } : {}),
+        ...(resolvedYapePlin ? { yapePlin: resolvedYapePlin } : {}),
+        ...(resolvedBankAccounts ? { bankAccounts: resolvedBankAccounts } : {}),
+        ...(resolvedWarrantyText ? { warrantyText: resolvedWarrantyText } : {}),
       },
       defaultSeller: savedProfile.defaultSeller || '',
       series: savedProfile.series || 'NV01',
@@ -624,8 +642,9 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
   });
 
   const rawStatus = capString(rawClient.status, 24).toUpperCase();
-  const status: SaleNoteStatus = VALID_STATUS_SET.has(rawStatus)
-    ? (rawStatus as SaleNoteStatus)
+  const normalizedRawStatus = rawStatus === 'PAGADO' ? 'CANCELADO' : rawStatus;
+  const status: SaleNoteStatus = VALID_STATUS_SET.has(normalizedRawStatus)
+    ? (normalizedRawStatus as SaleNoteStatus)
     : 'CANCELADO';
 
   const rawCondition = capString(obj.paymentCondition, 24);
@@ -645,6 +664,9 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
   const fallbackDates = getLimaDateAndTime();
 
   const sanitizedLogo = sanitizeCompanyLogo(rawCompany.logo);
+  const sanitizedYapePlin = capString(rawCompany.yapePlin, 300);
+  const sanitizedBankAccounts = capString(rawCompany.bankAccounts, 600);
+  const sanitizedWarrantyText = capString(rawCompany.warrantyText, 500);
 
   return {
     series,
@@ -657,6 +679,9 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
       email: capString(rawCompany.email, 140),
       phone: capString(rawCompany.phone, 80),
       ...(sanitizedLogo ? { logo: sanitizedLogo } : {}),
+      ...(sanitizedYapePlin ? { yapePlin: sanitizedYapePlin } : {}),
+      ...(sanitizedBankAccounts ? { bankAccounts: sanitizedBankAccounts } : {}),
+      ...(sanitizedWarrantyText ? { warrantyText: sanitizedWarrantyText } : {}),
     },
     client: {
       name: capString(rawClient.name, 160),
@@ -746,6 +771,7 @@ export function filterSavedNotes(
         entry.data.seller,
         entry.data.issueDateTime,
         entry.data.client.status,
+        formatSaleNoteStatusLabel(entry.data.client.status),
         entry.data.notes,
         paymentsText,
         itemsText,
@@ -1321,5 +1347,163 @@ export function mergeImportedSavedNotes(
     updated,
   };
 }
+
+/**
+ * Displays "PAGADO" in place of the legacy internal value "CANCELADO"
+ * while keeping saved notes and imports 100% backward compatible.
+ */
+export function formatSaleNoteStatusLabel(status: SaleNoteStatus): string {
+  if (status === 'CANCELADO') return 'PAGADO';
+  return status;
+}
+
+/**
+ * Automatically derives the sales note status from actual payment amounts.
+ * Preserves ANULADO until explicitly reactivated by the user.
+ */
+export function computeAutoSaleNoteStatus(
+  currentStatus: SaleNoteStatus,
+  grandTotal: number,
+  totalPaid: number,
+  autoSyncSinglePayment: boolean
+): SaleNoteStatus {
+  if (currentStatus === 'ANULADO') return 'ANULADO';
+  const total = round2(Math.max(0, grandTotal));
+  const paid = round2(Math.max(0, totalPaid));
+
+  if (autoSyncSinglePayment) return 'CANCELADO';
+  if (total <= 0) {
+    return paid <= 0 && currentStatus === 'PENDIENTE' ? 'PENDIENTE' : 'CANCELADO';
+  }
+  if (paid <= 0) return 'PENDIENTE';
+  if (paid + 0.005 < total) return 'PARCIAL';
+  return 'CANCELADO';
+}
+
+/**
+ * Converts stored ISO dates ("2026-12-15" or "2026-12-15 / 14:30:00")
+ * into user-friendly "dd/mm/aaaa" without mutating persisted values.
+ */
+export function formatNoteDateDisplay(rawDateOrDateTime: string): string {
+  const value = (rawDateOrDateTime || '').trim();
+  if (!value) return '';
+  const isoMatch = value.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) {
+    return `${isoMatch[3]}/${isoMatch[2]}/${isoMatch[1]}`;
+  }
+  const dmyMatch = value.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (dmyMatch) {
+    return `${dmyMatch[1]}/${dmyMatch[2]}/${dmyMatch[3]}`;
+  }
+  return value;
+}
+
+export type VisibleTableColumns = {
+  showSku: boolean;
+  showDiscount: boolean;
+  showBrand: boolean;
+};
+
+/**
+ * Determines which optional columns have data so empty columns (code, discount, brand)
+ * are hidden and their width is reclaimed for a wider, easier-to-read description column.
+ */
+export function getVisibleTableColumns(items: SaleNoteItem[]): VisibleTableColumns {
+  if (items.length === 0) {
+    return { showSku: false, showDiscount: false, showBrand: false };
+  }
+  const showSku = items.some((it) => Boolean((it.sku || '').trim()));
+  const showDiscount = items.some((it) => computeItemTotals(it).discountAmount > 0);
+  const showBrand = items.some((it) => Boolean((it.brand || '').trim()));
+  return { showSku, showDiscount, showBrand };
+}
+
+/**
+ * Shows the "Cómo pagar" block ONLY when there is a pending balance to collect
+ * (status is PENDIENTE/PARCIAL or manual payments leave balanceDue > 0) and note is not ANULADO.
+ */
+export function shouldShowHowToPayBlock(
+  note: SaleNoteDocumentData,
+  totals: ComputedNoteTotals,
+  reconciliation: PaymentReconciliation
+): boolean {
+  if (note.client.status === 'ANULADO') return false;
+  if (note.client.status === 'PENDIENTE' || note.client.status === 'PARCIAL') {
+    return true;
+  }
+  return !note.autoSyncSinglePayment && reconciliation.state === 'due' && reconciliation.balanceDue > 0;
+}
+
+/**
+ * Extracts the primary WhatsApp phone number digits (with Peru 51 prefix if 9-digit local number)
+ * for generating a scannable WhatsApp QR code. Returns empty string when no valid phone exists.
+ */
+export function extractPrimaryWhatsappDigits(phoneLine: string): string {
+  const firstSegment = (phoneLine || '').split(/[/,;|\n]+/)[0] || '';
+  const digits = firstSegment.replace(/\D+/g, '');
+  if (digits.length < 8) return '';
+  if (digits.length === 9 && digits.startsWith('9')) {
+    return `51${digits}`;
+  }
+  return digits;
+}
+
+export function buildSalesNoteWhatsappUrl(
+  phoneLine: string,
+  docNumber: string,
+  companyName = 'TECRUTA'
+): string {
+  const digits = extractPrimaryWhatsappDigits(phoneLine);
+  if (!digits) return '';
+  const brand = (companyName || 'TECRUTA').trim() || 'TECRUTA';
+  const msg = `Hola ${brand}, consulto por la Nota de Venta ${docNumber}.`;
+  return `https://wa.me/${digits}?text=${encodeURIComponent(msg)}`;
+}
+
+/**
+ * Splits items into logical A4 pages for the live preview so multi-page notes (e.g. 30 items)
+ * repeat the table header on each page and match the downloaded PDF layout cleanly.
+ */
+export function paginateSalesNoteItems(
+  items: SaleNoteItem[],
+  charsPerLine = 44
+): SaleNoteItem[][] {
+  if (items.length === 0) return [[]];
+
+  const estimateWeight = (item: SaleNoteItem): number => {
+    const descLen = (item.description || '').trim().length;
+    const descLines = Math.max(1, Math.ceil(descLen / Math.max(24, charsPerLine)));
+    return 1 + (descLines - 1) * 0.52;
+  };
+
+  // Page 1 has header + client block (~13 standard rows comfortable before footer/totals);
+  // Continuation pages have only compact header + table header (~22 standard rows).
+  const firstPageUnits = 13.5;
+  const continuationPageUnits = 21.5;
+
+  const pages: SaleNoteItem[][] = [];
+  let current: SaleNoteItem[] = [];
+  let used = 0;
+
+  for (const item of items) {
+    const w = estimateWeight(item);
+    const limit = pages.length === 0 ? firstPageUnits : continuationPageUnits;
+    if (current.length > 0 && used + w > limit) {
+      pages.push(current);
+      current = [item];
+      used = w;
+    } else {
+      current.push(item);
+      used += w;
+    }
+  }
+
+  if (current.length > 0) {
+    pages.push(current);
+  }
+
+  return pages;
+}
+
 
 

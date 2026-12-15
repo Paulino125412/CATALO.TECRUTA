@@ -1,12 +1,20 @@
+import QRCode from 'qrcode';
+import { formatPhoneDisplay } from './catalog.ts';
 import {
   type SaleNoteDocumentData,
+  buildSalesNoteWhatsappUrl,
   computeIgvBreakdown,
   computeItemTotals,
   computeNoteTotals,
   computePaymentReconciliation,
+  extractPrimaryWhatsappDigits,
   formatAmount,
   formatCorrelative,
+  formatNoteDateDisplay,
+  formatSaleNoteStatusLabel,
+  getVisibleTableColumns,
   resolveEffectivePayments,
+  shouldShowHowToPayBlock,
 } from './salesNote.ts';
 
 let cachedFonts: { regular: string; bold: string } | null = null;
@@ -41,10 +49,10 @@ async function loadDejaVuFonts(): Promise<{ regular: string; bold: string } | nu
 }
 
 /**
- * Converts a custom company logo (data URL or same-origin path) into a crisp monochrome
- * PNG data URL with aspect ratio metadata for clean B&W rendering inside jsPDF.
+ * Converts a custom company logo (data URL or same-origin path) into a soft charcoal (#2B2B2B floor)
+ * monochrome PNG data URL so even pure-black logos match the gentle charcoal aesthetic 1:1.
  */
-async function loadMonochromeLogo(
+async function loadCharcoalLogo(
   logoSrc: string
 ): Promise<{ dataUrl: string; width: number; height: number } | null> {
   if (!logoSrc || typeof window === 'undefined' || typeof document === 'undefined') return null;
@@ -59,8 +67,8 @@ async function loadMonochromeLogo(
           resolve(null);
           return;
         }
-        const maxW = 420;
-        const maxH = 160;
+        const maxW = 460;
+        const maxH = 180;
         const ratio = Math.min(1, maxW / naturalW, maxH / naturalH);
         const w = Math.max(1, Math.round(naturalW * ratio));
         const h = Math.max(1, Math.round(naturalH * ratio));
@@ -75,13 +83,14 @@ async function loadMonochromeLogo(
         ctx.drawImage(img, 0, 0, w, h);
         const imageData = ctx.getImageData(0, 0, w, h);
         const pixels = imageData.data;
+        // Remap luminance [0..255] -> [43..255] so black pixels render as soft charcoal #2B2B2B
+        const charcoalFloor = 43;
         for (let i = 0; i < pixels.length; i += 4) {
           const gray = Math.round(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
-          // Slight enterprise contrast boost for clean monochrome print
-          const boosted = Math.max(17, Math.min(255, Math.round((gray - 128) * 1.15 + 128)));
-          pixels[i] = boosted;
-          pixels[i + 1] = boosted;
-          pixels[i + 2] = boosted;
+          const mapped = Math.min(255, Math.round(charcoalFloor + (gray / 255) * (255 - charcoalFloor)));
+          pixels[i] = mapped;
+          pixels[i + 1] = mapped;
+          pixels[i + 2] = mapped;
         }
         ctx.putImageData(imageData, 0, 0);
         resolve({
@@ -98,13 +107,66 @@ async function loadMonochromeLogo(
   });
 }
 
+async function generateCharcoalQrDataUrl(url: string): Promise<string | null> {
+  if (!url) return null;
+  try {
+    return await QRCode.toDataURL(url, {
+      width: 220,
+      margin: 1,
+      color: {
+        dark: '#2B2B2B',
+        light: '#FFFFFF',
+      },
+    });
+  } catch {
+    return null;
+  }
+}
+
+type PdfColumn = {
+  key: 'sku' | 'qty' | 'unit' | 'desc' | 'brand' | 'price' | 'dto' | 'total';
+  label: string;
+  width: number;
+  align: 'left' | 'center' | 'right';
+};
+
+function buildPdfColumns(note: SaleNoteDocumentData, usableWidth: number): PdfColumn[] {
+  const { showSku, showDiscount, showBrand } = getVisibleTableColumns(note.items);
+
+  const skuW = showSku ? 24 : 0;
+  const qtyW = 12;
+  const unitW = 12.5;
+  const brandW = showBrand ? 19 : 0;
+  const priceW = 19;
+  const dtoW = showDiscount ? 16 : 0;
+  const totalW = 21;
+  const descW = usableWidth - (skuW + qtyW + unitW + brandW + priceW + dtoW + totalW);
+
+  const cols: PdfColumn[] = [];
+  if (showSku) cols.push({ key: 'sku', label: 'COD.', width: skuW, align: 'left' });
+  cols.push({ key: 'qty', label: 'CANT.', width: qtyW, align: 'center' });
+  cols.push({ key: 'unit', label: 'UND.', width: unitW, align: 'center' });
+  cols.push({ key: 'desc', label: 'DESCRIPCIÓN', width: descW, align: 'left' });
+  if (showBrand) cols.push({ key: 'brand', label: 'MARCA', width: brandW, align: 'left' });
+  cols.push({ key: 'price', label: 'P.UNIT', width: priceW, align: 'right' });
+  if (showDiscount) cols.push({ key: 'dto', label: 'DTO.', width: dtoW, align: 'right' });
+  cols.push({ key: 'total', label: 'TOTAL', width: totalW, align: 'right' });
+  return cols;
+}
+
 export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<string> {
   const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
 
-  const [fonts, customLogo] = await Promise.all([
+  const docNumber = formatCorrelative(note.series, note.correlative);
+  const companyDisplayName = (note.company.name || 'TECRUTA').trim().toUpperCase();
+  const companyPhone = note.company.phone.trim();
+  const whatsappUrl = buildSalesNoteWhatsappUrl(companyPhone, docNumber, companyDisplayName);
+
+  const [fonts, customLogo, qrDataUrl] = await Promise.all([
     loadDejaVuFonts(),
-    note.company.logo ? loadMonochromeLogo(note.company.logo) : Promise.resolve(null),
+    note.company.logo ? loadCharcoalLogo(note.company.logo) : Promise.resolve(null),
+    generateCharcoalQrDataUrl(whatsappUrl),
   ]);
 
   const fontFamily = fonts ? 'SaleNoteSans' : 'helvetica';
@@ -121,15 +183,15 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   const usableWidth = pageWidth - marginX * 2; // 182 mm
   const rightEdge = pageWidth - marginX;
 
-  // Strict Enterprise Minimalist Black & White Palette
-  const black: [number, number, number] = [17, 17, 17]; // #111111
+  // Soft Charcoal Monochrome Palette (ZERO blue, ZERO pure black fills)
+  const charcoal: [number, number, number] = [43, 43, 43]; // #2B2B2B
   const white: [number, number, number] = [255, 255, 255]; // #FFFFFF
-  const darkGray: [number, number, number] = [64, 64, 64]; // #404040
-  const mutedGray: [number, number, number] = [130, 130, 130];
-  const lightRule: [number, number, number] = [229, 229, 229]; // #E5E5E5
-  const softTint: [number, number, number] = [245, 245, 245]; // #F5F5F5
+  const midGray: [number, number, number] = [107, 107, 107]; // #6B6B6B
+  const stampBorder: [number, number, number] = [191, 191, 191]; // #BFBFBF
+  const lightRule: [number, number, number] = [221, 221, 221]; // #DDDDDD
+  const softFill: [number, number, number] = [243, 243, 243]; // #F3F3F3
 
-  const setFont = (bold: boolean, size: number, color: [number, number, number] = black) => {
+  const setFont = (bold: boolean, size: number, color: [number, number, number] = charcoal) => {
     doc.setFont(fontFamily, bold ? 'bold' : 'normal');
     doc.setFontSize(size);
     doc.setTextColor(...color);
@@ -148,7 +210,6 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     doc.line(x1, y1, x2, y2);
   };
 
-  const docNumber = formatCorrelative(note.series, note.correlative);
   const totals = computeNoteTotals(note.items, note.payments, note.autoSyncSinglePayment);
   const effectivePayments = resolveEffectivePayments(
     note.payments,
@@ -157,93 +218,130 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   );
   const reconciliation = computePaymentReconciliation(totals.grandTotal, totals.totalPaid);
   const igv = note.showIgvBreakdown ? computeIgvBreakdown(totals.grandTotal) : null;
+  const showHowToPay = shouldShowHowToPayBlock(note, totals, reconciliation);
 
-  const companyDisplayName = (note.company.name || 'TECRUTA').trim().toUpperCase();
   const companyRuc = note.company.ruc.trim();
   const companyAddress = note.company.addressLine1.trim();
-  const companyWebsite = note.company.addressLine2.trim();
-  const companyEmail = note.company.email.trim();
-  const companyPhone = note.company.phone.trim();
+  const companyWebsite = note.company.addressLine2.trim().toLowerCase();
+  const companyEmail = note.company.email.trim().toLowerCase();
+  const companyYapePlin = (note.company.yapePlin || '').trim();
+  const companyBankAccounts = (note.company.bankAccounts || '').trim();
+  const companyWarranty = (note.company.warrantyText || '').trim();
 
-  // --- 1. ENTERPRISE MONOCHROME HEADER ---
+  const issueDateDisplay = formatNoteDateDisplay(note.issueDateTime);
+  const dueDateDisplay = formatNoteDateDisplay(note.dueDate);
+  const statusLabel = formatSaleNoteStatusLabel(note.client.status);
+  const isAnnulled = note.client.status === 'ANULADO';
+
+  const primaryDigits = extractPrimaryWhatsappDigits(companyPhone);
+  const primaryWhatsappDisplay = primaryDigits
+    ? formatPhoneDisplay(
+        primaryDigits.startsWith('51') && primaryDigits.length === 11
+          ? primaryDigits.slice(2)
+          : primaryDigits
+      )
+    : '';
+
+  const drawContinuationHeader = (): number => {
+    const topY = 12;
+    setFont(true, 8.2, charcoal);
+    doc.text(companyDisplayName, marginX, topY);
+    setFont(false, 8.0, midGray);
+    doc.text(
+      `NOTA DE VENTA ${docNumber}${issueDateDisplay ? `  ·  ${issueDateDisplay}` : ''}`,
+      rightEdge,
+      topY,
+      { align: 'right' }
+    );
+    drawRule(marginX, topY + 2.6, rightEdge, topY + 2.6, lightRule, 0.28);
+    return topY + 6.4;
+  };
+
+  // --- 1. SOFT CHARCOAL HEADER (Large Logo + Company Info + Soft Comprobante Box with Date) ---
   const headerTopY = 13;
   let logoRightX = marginX;
   let logoBottomY = headerTopY;
 
   if (customLogo) {
-    const maxLogoW = 34;
-    const maxLogoH = 11.5;
+    const maxLogoW = 42;
+    const maxLogoH = 14.5;
     const scale = Math.min(maxLogoW / customLogo.width, maxLogoH / customLogo.height);
     const drawW = customLogo.width * scale;
     const drawH = customLogo.height * scale;
-    doc.addImage(customLogo.dataUrl, 'PNG', marginX, headerTopY + 0.5, drawW, drawH);
-    logoRightX = marginX + drawW + 3.5;
+    doc.addImage(customLogo.dataUrl, 'PNG', marginX, headerTopY + 0.4, drawW, drawH);
+    logoRightX = marginX + drawW + 4;
     logoBottomY = headerTopY + drawH + 1;
   } else {
-    // Minimalist TECRUTA geometric monogram matching SalesNoteDocument.tsx 1:1
-    const emblemSize = 10.2;
+    const emblemSize = 13.5;
     const ex = marginX;
-    const ey = headerTopY + 0.6;
-    doc.setFillColor(...black);
-    doc.roundedRect(ex, ey, emblemSize, emblemSize, 1.5, 1.5, 'F');
+    const ey = headerTopY + 0.5;
+    doc.setFillColor(...charcoal);
+    doc.roundedRect(ex, ey, emblemSize, emblemSize, 2, 2, 'F');
 
-    // Crisp geometric white "T" + route node dot
     doc.setFillColor(...white);
     const u = emblemSize / 40;
     doc.rect(ex + 9 * u, ey + 12 * u, 22 * u, 4.2 * u, 'F');
     doc.rect(ex + 17.8 * u, ey + 15.8 * u, 4.4 * u, 14.2 * u, 'F');
     doc.circle(ex + 28.5 * u, ey + 27.2 * u, 2.6 * u, 'F');
 
-    logoRightX = ex + emblemSize + 3.5;
+    logoRightX = ex + emblemSize + 4;
     logoBottomY = ey + emblemSize;
   }
 
-  // Right Document Box (Solid #111111 top band + crisp hairline border, NO dashed lines)
-  const boxWidth = 63;
+  // Right Comprobante Box (Soft #F3F3F3 header band + fine #DDDDDD border + Number + dd/mm/aaaa Date)
+  const boxWidth = 61;
   const boxX = rightEdge - boxWidth;
   const boxY = headerTopY;
-  const boxBandH = 7.2;
-  const boxBodyH = 11.8;
+  const boxBandH = 7.0;
+  const boxBodyH = issueDateDisplay ? 15.6 : 11.5;
   const boxTotalH = boxBandH + boxBodyH;
 
-  doc.setFillColor(...black);
+  doc.setFillColor(...softFill);
   doc.rect(boxX, boxY, boxWidth, boxBandH, 'F');
-  setFont(true, 8.2, white);
-  doc.text('NOTA DE VENTA', boxX + boxWidth / 2, boxY + 4.9, { align: 'center' });
+  doc.setDrawColor(...lightRule);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(boxX, boxY, boxWidth, boxTotalH, 1, 1, 'S');
+  drawRule(boxX, boxY + boxBandH, boxX + boxWidth, boxY + boxBandH, lightRule, 0.25);
 
-  doc.setDrawColor(...black);
-  doc.setLineWidth(0.35);
-  doc.rect(boxX, boxY, boxWidth, boxTotalH, 'S');
+  setFont(true, 8.0, charcoal);
+  doc.text('NOTA DE VENTA', boxX + boxWidth / 2, boxY + 4.8, { align: 'center' });
 
-  setFont(true, 12.2, black);
-  doc.text(docNumber, boxX + boxWidth / 2, boxY + boxBandH + 7.7, { align: 'center' });
+  setFont(true, 12.0, charcoal);
+  doc.text(docNumber, boxX + boxWidth / 2, boxY + boxBandH + 6.8, { align: 'center' });
 
-  // Left Company Info beside Logo
-  const infoMaxW = Math.max(54, boxX - logoRightX - 5);
-  let leftY = headerTopY + 4.5;
+  if (issueDateDisplay) {
+    setFont(false, 8.0, midGray);
+    doc.text(`Fecha: ${issueDateDisplay}`, boxX + boxWidth / 2, boxY + boxBandH + 12.2, {
+      align: 'center',
+    });
+  }
 
-  setFont(true, 14, black);
+  // Company info beside logo (only non-empty fields)
+  const infoMaxW = Math.max(52, boxX - logoRightX - 5);
+  let leftY = headerTopY + 4.6;
+
+  setFont(true, 14.2, charcoal);
   const companyLines = doc.splitTextToSize(companyDisplayName, infoMaxW);
   doc.text(companyLines, logoRightX, leftY);
-  leftY += companyLines.length * 5.1;
+  leftY += companyLines.length * 5.2;
 
   if (companyRuc) {
-    setFont(true, 8.6, black);
+    setFont(true, 8.5, charcoal);
     doc.text(`RUC ${companyRuc}`, logoRightX, leftY);
     leftY += 4.0;
   }
 
-  setFont(false, 8.0, darkGray);
+  setFont(false, 8.0, midGray);
   if (companyAddress) {
     const addrLines = doc.splitTextToSize(companyAddress, infoMaxW);
     doc.text(addrLines, logoRightX, leftY);
-    leftY += addrLines.length * 3.6 + 0.4;
+    leftY += addrLines.length * 3.6 + 0.5;
   }
 
   const contactParts = [
-    companyPhone ? `Tel: ${companyPhone}` : '',
-    companyEmail.toLowerCase(),
-    companyWebsite.toLowerCase(),
+    companyPhone ? `WhatsApp: ${companyPhone}` : '',
+    companyEmail,
+    companyWebsite,
   ].filter(Boolean);
 
   if (contactParts.length > 0) {
@@ -252,11 +350,11 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     leftY += contactLines.length * 3.6;
   }
 
-  let y = Math.max(leftY, logoBottomY, boxY + boxTotalH) + 3.5;
-  drawRule(marginX, y, rightEdge, y, black, 0.35);
+  let y = Math.max(leftY, logoBottomY, boxY + boxTotalH) + 3.8;
+  drawRule(marginX, y, rightEdge, y, lightRule, 0.3);
   y += 5.2;
 
-  // --- 2. CLIENT & RECEIPT METADATA (Balanced 2-Column Enterprise Grid) ---
+  // --- 2. CLIENT & DISCRETE STATUS STAMP ---
   const metaStartY = y - 1.5;
   const dividerX = marginX + 104;
   const leftLabelW = 22;
@@ -281,18 +379,17 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   const rightMetaX = dividerX + 5;
   const rightMetaRows: [string, string][] = [
-    ['Emisión', note.issueDateTime || ''],
-    ['Vencimiento', note.dueDate || ''],
-    ['Estado', note.client.status],
+    ['Estado', statusLabel],
+    ...(dueDateDisplay ? ([['Vencimiento', dueDateDisplay]] as [string, string][]) : []),
     ...(note.seller.trim() ? ([['Vendedor', note.seller.trim()]] as [string, string][]) : []),
   ];
 
   let leftMetaY = y;
   for (const [lbl, val, isBoldVal] of leftMetaRows) {
-    setFont(false, 8.0, darkGray);
+    setFont(false, 8.0, midGray);
     doc.text(lbl, marginX, leftMetaY);
     const isEmptyClient = lbl === 'Cliente' && !note.client.name.trim();
-    setFont(isBoldVal && !isEmptyClient, 8.2, isEmptyClient ? mutedGray : black);
+    setFont(isBoldVal && !isEmptyClient, 8.2, isEmptyClient ? midGray : charcoal);
     const formattedVal = lbl === 'Cliente' && !isEmptyClient ? val.toUpperCase() : val;
     const valLines = doc.splitTextToSize(formattedVal, leftValW);
     doc.text(valLines, marginX + leftLabelW, leftMetaY);
@@ -301,44 +398,42 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   let rightMetaY = y;
   for (const [lbl, val] of rightMetaRows) {
-    setFont(false, 8.0, darkGray);
+    setFont(false, 8.0, midGray);
     doc.text(lbl, rightMetaX, rightMetaY);
 
     if (lbl === 'Estado') {
-      setFont(true, 8.0, val === 'ANULADO' ? darkGray : black);
-      const statusText = val.toUpperCase();
-      const statusW = doc.getTextWidth(statusText);
-      const dotX = rightEdge - statusW - 2.6;
-      const dotY = rightMetaY - 1.1;
+      // Discrete gray-bordered stamp
+      setFont(true, 7.6, isAnnulled ? midGray : charcoal);
+      const stampText = val.toUpperCase();
+      const textW = doc.getTextWidth(stampText);
+      const stampPadX = 2.8;
+      const stampW = textW + stampPadX * 2;
+      const stampH = 5.2;
+      const stampX = rightEdge - stampW;
+      const stampY = rightMetaY - 3.6;
 
-      if (val === 'CANCELADO') {
-        doc.setFillColor(...black);
-        doc.circle(dotX, dotY, 0.95, 'F');
-      } else if (val === 'PARCIAL') {
-        doc.setFillColor(120, 120, 120);
-        doc.setDrawColor(...black);
-        doc.setLineWidth(0.28);
-        doc.circle(dotX, dotY, 0.95, 'FD');
-      } else if (val === 'PENDIENTE') {
-        doc.setFillColor(...white);
-        doc.setDrawColor(...black);
-        doc.setLineWidth(0.28);
-        doc.circle(dotX, dotY, 0.95, 'FD');
-      } else {
-        drawRule(dotX - 1.1, dotY, dotX + 1.1, dotY, darkGray, 0.35);
+      doc.setFillColor(...softFill);
+      doc.setDrawColor(...stampBorder);
+      doc.setLineWidth(0.28);
+      doc.roundedRect(stampX, stampY, stampW, stampH, 0.8, 0.8, 'FD');
+      doc.text(stampText, stampX + stampW / 2, rightMetaY - 0.1, { align: 'center' });
+      if (isAnnulled) {
+        drawRule(
+          stampX + stampPadX,
+          rightMetaY - 1.1,
+          stampX + stampW - stampPadX,
+          rightMetaY - 1.1,
+          midGray,
+          0.25
+        );
       }
-
-      doc.text(statusText, rightEdge, rightMetaY, { align: 'right' });
-      if (val === 'ANULADO') {
-        drawRule(rightEdge - statusW, rightMetaY - 1.0, rightEdge, rightMetaY - 1.0, darkGray, 0.25);
-      }
-      rightMetaY += 3.8 + 1.2;
-    } else if (lbl === 'Emisión' || lbl === 'Vencimiento') {
-      setFont(false, 8.1, black);
+      rightMetaY += 5.4;
+    } else if (lbl === 'Vencimiento') {
+      setFont(false, 8.1, charcoal);
       doc.text(val, rightEdge, rightMetaY, { align: 'right' });
-      rightMetaY += 3.8 + 1.2;
+      rightMetaY += 5.0;
     } else {
-      setFont(false, 8.1, black);
+      setFont(false, 8.1, charcoal);
       const valMaxW = rightEdge - rightMetaX - 24;
       const valLines = doc.splitTextToSize(val, valMaxW);
       doc.text(valLines, rightEdge, rightMetaY, { align: 'right' });
@@ -346,24 +441,14 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     }
   }
 
-  const metaEndY = Math.max(leftMetaY, rightMetaY) + 0.5;
+  const metaEndY = Math.max(leftMetaY, rightMetaY) + 0.6;
   drawRule(dividerX, metaStartY, dividerX, metaEndY - 2, lightRule, 0.25);
   drawRule(marginX, metaEndY, rightEdge, metaEndY, lightRule, 0.25);
 
-  y = metaEndY + 5.2;
+  y = metaEndY + 5.0;
 
-  // --- 3. PRODUCTS TABLE (8 Columns, Fine Solid Hairlines, Auto Wrapping) ---
-  const columns = [
-    { key: 'sku', label: 'COD.', width: 27, align: 'left' as const },
-    { key: 'qty', label: 'CANT.', width: 12, align: 'center' as const },
-    { key: 'unit', label: 'UND.', width: 12, align: 'center' as const },
-    { key: 'desc', label: 'DESCRIPCIÓN', width: 64, align: 'left' as const },
-    { key: 'brand', label: 'MARCA', width: 18, align: 'left' as const },
-    { key: 'price', label: 'P.UNIT', width: 16.5, align: 'right' as const },
-    { key: 'dto', label: 'DTO.', width: 14.5, align: 'right' as const },
-    { key: 'total', label: 'TOTAL', width: 18, align: 'right' as const },
-  ]; // Sum = 182 mm
-
+  // --- 3. DYNAMIC PRODUCTS TABLE (Hides Empty Columns, Repeats Header Across Pages) ---
+  const columns = buildPdfColumns(note, usableWidth);
   const colPositions: number[] = [];
   let cursorX = marginX;
   for (const col of columns) {
@@ -373,20 +458,21 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   const drawTableHeader = (startY: number): number => {
     const headerH = 7.6;
-    doc.setFillColor(...softTint);
+    doc.setFillColor(...softFill);
     doc.rect(marginX, startY, usableWidth, headerH, 'F');
-    drawRule(marginX, startY, rightEdge, startY, black, 0.35);
-    drawRule(marginX, startY + headerH, rightEdge, startY + headerH, black, 0.35);
+    drawRule(marginX, startY, rightEdge, startY, lightRule, 0.3);
+    drawRule(marginX, startY + headerH, rightEdge, startY + headerH, lightRule, 0.3);
 
     const textY = startY + 5.0;
-    setFont(true, 7.2, black);
+    setFont(true, 7.2, charcoal);
     columns.forEach((col, i) => {
+      const pad = i === 0 || i === columns.length - 1 ? 2.0 : 1.5;
       const x =
         col.align === 'right'
-          ? colPositions[i] + col.width - 1.5
+          ? colPositions[i] + col.width - pad
           : col.align === 'center'
             ? colPositions[i] + col.width / 2
-            : colPositions[i] + 1.5;
+            : colPositions[i] + pad;
       doc.text(col.label, x, textY, { align: col.align });
     });
     return startY + headerH;
@@ -394,10 +480,10 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   y = drawTableHeader(y);
 
-  const pageBottomLimit = pageHeight - 28;
+  const tablePageBottomLimit = pageHeight - 22;
 
   if (note.items.length === 0) {
-    setFont(false, 8.2, mutedGray);
+    setFont(false, 8.2, midGray);
     doc.text('Sin productos agregados en esta nota de venta.', marginX + usableWidth / 2, y + 8, {
       align: 'center',
     });
@@ -407,66 +493,75 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
       const item = note.items[idx];
       const computed = computeItemTotals(item);
 
-      setFont(false, 7.3, darkGray);
-      const skuLines = doc.splitTextToSize(item.sku || '—', columns[0].width - 3);
-      setFont(true, 7.6, black);
-      const descLines = doc.splitTextToSize(
-        (item.description || 'PRODUCTO').toUpperCase(),
-        columns[3].width - 3.5
-      );
-      setFont(false, 7.2, darkGray);
-      const brandLines = doc.splitTextToSize(
-        (item.brand || '—').toUpperCase(),
-        columns[4].width - 3
-      );
+      const cellLines = new Map<string, string[]>();
+      let maxLines = 1;
 
-      const maxLines = Math.max(1, skuLines.length, descLines.length, brandLines.length);
-      const rowHeight = maxLines * 3.7 + 4.0;
+      for (const col of columns) {
+        if (col.key === 'sku') {
+          setFont(false, 7.2, midGray);
+          const lines = doc.splitTextToSize(item.sku || '—', col.width - 3.5);
+          cellLines.set('sku', lines);
+          maxLines = Math.max(maxLines, lines.length);
+        } else if (col.key === 'desc') {
+          setFont(true, 7.7, charcoal);
+          const lines = doc.splitTextToSize(item.description || 'PRODUCTO', col.width - 3.5);
+          cellLines.set('desc', lines);
+          maxLines = Math.max(maxLines, lines.length);
+        } else if (col.key === 'brand') {
+          setFont(false, 7.2, midGray);
+          const lines = doc.splitTextToSize((item.brand || '—').toUpperCase(), col.width - 3);
+          cellLines.set('brand', lines);
+          maxLines = Math.max(maxLines, lines.length);
+        }
+      }
 
-      if (y + rowHeight > pageBottomLimit) {
-        drawRule(marginX, y, rightEdge, y, black, 0.35);
+      const rowHeight = maxLines * 3.8 + 4.0;
+
+      if (y + rowHeight > tablePageBottomLimit) {
+        drawRule(marginX, y, rightEdge, y, lightRule, 0.3);
         doc.addPage();
-        y = 14;
+        y = drawContinuationHeader();
         y = drawTableHeader(y);
       }
 
-      const textBaseline = y + 4.6;
+      const textBaseline = y + 4.7;
 
-      setFont(false, 7.2, darkGray);
-      doc.text(skuLines, colPositions[0] + 1.5, textBaseline);
+      columns.forEach((col, i) => {
+        const pad = i === 0 || i === columns.length - 1 ? 2.0 : 1.5;
+        const leftX = colPositions[i] + pad;
+        const centerX = colPositions[i] + col.width / 2;
+        const rightX = colPositions[i] + col.width - pad;
 
-      setFont(true, 7.6, black);
-      doc.text(String(item.quantity), colPositions[1] + columns[1].width / 2, textBaseline, {
-        align: 'center',
-      });
-
-      setFont(false, 7.2, darkGray);
-      doc.text((item.unit || 'NIU').toUpperCase(), colPositions[2] + columns[2].width / 2, textBaseline, {
-        align: 'center',
-      });
-
-      setFont(true, 7.6, black);
-      doc.text(descLines, colPositions[3] + 1.5, textBaseline);
-
-      setFont(false, 7.2, darkGray);
-      doc.text(brandLines, colPositions[4] + 1.5, textBaseline);
-
-      setFont(false, 7.6, black);
-      doc.text(formatAmount(item.unitPrice), colPositions[5] + columns[5].width - 1.5, textBaseline, {
-        align: 'right',
-      });
-
-      setFont(computed.discountAmount > 0, 7.5, computed.discountAmount > 0 ? black : mutedGray);
-      doc.text(
-        computed.discountAmount > 0 ? `-${formatAmount(computed.discountAmount)}` : '0.00',
-        colPositions[6] + columns[6].width - 1.5,
-        textBaseline,
-        { align: 'right' }
-      );
-
-      setFont(true, 7.8, black);
-      doc.text(formatAmount(computed.lineTotal), colPositions[7] + columns[7].width - 1.5, textBaseline, {
-        align: 'right',
+        if (col.key === 'sku') {
+          setFont(false, 7.2, midGray);
+          doc.text(cellLines.get('sku') || ['—'], leftX, textBaseline);
+        } else if (col.key === 'qty') {
+          setFont(true, 7.7, charcoal);
+          doc.text(String(item.quantity), centerX, textBaseline, { align: 'center' });
+        } else if (col.key === 'unit') {
+          setFont(false, 7.2, midGray);
+          doc.text((item.unit || 'NIU').toUpperCase(), centerX, textBaseline, { align: 'center' });
+        } else if (col.key === 'desc') {
+          setFont(true, 7.7, charcoal);
+          doc.text(cellLines.get('desc') || ['PRODUCTO'], leftX, textBaseline);
+        } else if (col.key === 'brand') {
+          setFont(false, 7.2, midGray);
+          doc.text(cellLines.get('brand') || ['—'], leftX, textBaseline);
+        } else if (col.key === 'price') {
+          setFont(false, 7.7, charcoal);
+          doc.text(formatAmount(item.unitPrice), rightX, textBaseline, { align: 'right' });
+        } else if (col.key === 'dto') {
+          setFont(computed.discountAmount > 0, 7.5, computed.discountAmount > 0 ? charcoal : midGray);
+          doc.text(
+            computed.discountAmount > 0 ? `-${formatAmount(computed.discountAmount)}` : '0.00',
+            rightX,
+            textBaseline,
+            { align: 'right' }
+          );
+        } else if (col.key === 'total') {
+          setFont(true, 7.9, charcoal);
+          doc.text(formatAmount(computed.lineTotal), rightX, textBaseline, { align: 'right' });
+        }
       });
 
       if (idx < note.items.length - 1) {
@@ -477,13 +572,23 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
     }
   }
 
-  // Closing table bottom rule
-  drawRule(marginX, y, rightEdge, y, black, 0.35);
-  y += 7;
+  drawRule(marginX, y, rightEdge, y, lightRule, 0.3);
+  y += 6.5;
 
-  if (y + 52 > pageHeight - 16) {
+  // Estimate height of bottom summary + payment + observations so we never clip across page breaks
+  const obsLines = note.notes.trim() ? doc.splitTextToSize(note.notes.trim(), 95) : [];
+  const estPayBlockH =
+    32 +
+    effectivePayments.length * 5.2 +
+    (!note.autoSyncSinglePayment && reconciliation.state !== 'exact' ? 8 : 0) +
+    (obsLines.length > 0 ? obsLines.length * 3.8 + 10 : 0);
+  const estSumBlockH = 34 + (igv ? 11 : 0) + (totals.totalDiscount > 0 ? 5 : 0);
+  const bottomSplitHeight = Math.max(estPayBlockH, estSumBlockH);
+
+  const footerReserve = companyWarranty || qrDataUrl ? 34 : 18;
+  if (y + bottomSplitHeight > pageHeight - footerReserve) {
     doc.addPage();
-    y = 18;
+    y = drawContinuationHeader();
   }
 
   // --- 4. BOTTOM SPLIT: Payment Info (Left) & Economic Summary (Right) ---
@@ -494,9 +599,9 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   // Left: Payment Information
   let payY = blockStartY;
-  setFont(true, 7.4, darkGray);
+  setFont(true, 7.4, midGray);
   doc.text('INFORMACIÓN DE PAGO', marginX, payY);
-  setFont(false, 7.4, darkGray);
+  setFont(false, 7.4, midGray);
   doc.text(
     `${totals.totalUnits} ${totals.totalUnits === 1 ? 'unidad' : 'unidades'}`,
     marginX + leftBlockW,
@@ -507,34 +612,34 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   drawRule(marginX, payY, marginX + leftBlockW, payY, lightRule, 0.25);
   payY += 4.5;
 
-  setFont(false, 8.1, darkGray);
+  setFont(false, 8.1, midGray);
   doc.text('Condición de pago', marginX, payY);
-  setFont(true, 8.1, black);
+  setFont(true, 8.1, charcoal);
   doc.text(note.paymentCondition, marginX + leftBlockW, payY, { align: 'right' });
-  payY += 5.4;
+  payY += 5.2;
 
-  setFont(true, 7.4, darkGray);
-  doc.text('MÉTODOS UTILIZADOS', marginX, payY);
+  setFont(true, 7.4, midGray);
+  doc.text(effectivePayments.length > 1 ? 'MÉTODOS UTILIZADOS' : 'MÉTODO DE PAGO', marginX, payY);
   payY += 4.4;
 
   for (const payment of effectivePayments) {
     const refText = payment.reference?.trim() ? ` · Ref. ${payment.reference.trim()}` : '';
     const amountText = `S/ ${formatAmount(payment.amount)}`;
     const maxMethodW = leftBlockW - 24;
-    setFont(true, 8.1, black);
+    setFont(true, 8.1, charcoal);
     const methodW = doc.getTextWidth(payment.method);
     doc.text(payment.method, marginX, payY);
     if (refText) {
-      setFont(false, 7.5, darkGray);
+      setFont(false, 7.5, midGray);
       const availRefW = Math.max(20, maxMethodW - methodW);
       const refLines = doc.splitTextToSize(refText, availRefW);
       doc.text(refLines, marginX + methodW, payY);
-      setFont(true, 8.1, black);
+      setFont(true, 8.1, charcoal);
       doc.text(amountText, marginX + leftBlockW, payY, { align: 'right' });
       payY += Math.max(1, refLines.length) * 3.8 + 1.0;
     } else {
       doc.text(amountText, marginX + leftBlockW, payY, { align: 'right' });
-      payY += 4.8;
+      payY += 4.6;
     }
   }
 
@@ -542,134 +647,314 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   drawRule(marginX, payY, marginX + leftBlockW, payY, lightRule, 0.25);
   payY += 4.6;
 
-  setFont(false, 8.1, darkGray);
+  setFont(false, 8.1, midGray);
   doc.text('Total recibido', marginX, payY);
-  setFont(true, 8.3, black);
+  setFont(true, 8.3, charcoal);
   doc.text(`S/ ${formatAmount(totals.totalPaid)}`, marginX + leftBlockW, payY, { align: 'right' });
   payY += 4.8;
 
   if (!note.autoSyncSinglePayment && reconciliation.state === 'due') {
     const boxH = 6.8;
-    doc.setFillColor(...softTint);
-    doc.setDrawColor(...black);
-    doc.setLineWidth(0.25);
-    doc.rect(marginX, payY - 0.8, leftBlockW, boxH, 'FD');
-    setFont(true, 7.8, black);
+    doc.setFillColor(...softFill);
+    doc.setDrawColor(...lightRule);
+    doc.setLineWidth(0.28);
+    doc.roundedRect(marginX, payY - 0.8, leftBlockW, boxH, 0.8, 0.8, 'FD');
+    setFont(true, 7.8, charcoal);
     doc.text('SALDO PENDIENTE', marginX + 2.5, payY + 3.7);
-    setFont(true, 8.6, black);
+    setFont(true, 8.6, charcoal);
     doc.text(`S/ ${formatAmount(reconciliation.balanceDue)}`, marginX + leftBlockW - 2.5, payY + 3.7, {
       align: 'right',
     });
     payY += boxH + 2.0;
   } else if (!note.autoSyncSinglePayment && reconciliation.state === 'change') {
     const boxH = 6.4;
-    doc.setFillColor(...softTint);
+    doc.setFillColor(...softFill);
     doc.setDrawColor(...lightRule);
     doc.setLineWidth(0.25);
-    doc.rect(marginX, payY - 0.8, leftBlockW, boxH, 'FD');
-    setFont(false, 7.8, darkGray);
+    doc.roundedRect(marginX, payY - 0.8, leftBlockW, boxH, 0.8, 0.8, 'FD');
+    setFont(false, 7.8, midGray);
     doc.text('Vuelto', marginX + 2.5, payY + 3.5);
-    setFont(true, 8.4, black);
+    setFont(true, 8.4, charcoal);
     doc.text(`S/ ${formatAmount(reconciliation.changeAmount)}`, marginX + leftBlockW - 2.5, payY + 3.5, {
       align: 'right',
     });
     payY += boxH + 2.0;
   }
 
-  if (note.notes.trim()) {
-    payY += 2.5;
-    setFont(false, 7.9, darkGray);
-    const noteLines = doc.splitTextToSize(note.notes.trim(), leftBlockW - 7);
-    const obsH = noteLines.length * 3.7 + 7.2;
-    doc.setFillColor(...softTint);
+  if (obsLines.length > 0) {
+    payY += 2.2;
+    const obsH = obsLines.length * 3.7 + 7.2;
+    doc.setFillColor(...softFill);
     doc.setDrawColor(...lightRule);
     doc.setLineWidth(0.25);
-    doc.rect(marginX, payY - 1.5, leftBlockW, obsH, 'FD');
-    // Sleek left black accent bar matching preview
-    doc.setFillColor(...black);
-    doc.rect(marginX, payY - 1.5, 0.85, obsH, 'F');
+    doc.roundedRect(marginX, payY - 1.5, leftBlockW, obsH, 0.9, 0.9, 'FD');
 
-    setFont(true, 7.2, black);
-    doc.text('OBSERVACIONES', marginX + 3.5, payY + 2.5);
-    setFont(false, 7.9, darkGray);
-    doc.text(noteLines, marginX + 3.5, payY + 6.4);
+    setFont(true, 7.2, charcoal);
+    doc.text('OBSERVACIONES', marginX + 3.2, payY + 2.5);
+    setFont(false, 7.9, midGray);
+    doc.text(obsLines, marginX + 3.2, payY + 6.4);
     payY += obsH + 2;
   }
 
-  // Right: Economic Summary
+  // Right: Economic Summary (Soft #F3F3F3 Total Box — Size & Bold, NO Dark Fill)
   let sumY = blockStartY;
-  setFont(true, 7.4, darkGray);
+  setFont(true, 7.4, midGray);
   doc.text('RESUMEN ECONÓMICO', sumX, sumY);
   sumY += 1.8;
   drawRule(sumX, sumY, rightEdge, sumY, lightRule, 0.25);
   sumY += 4.6;
 
-  setFont(false, 8.1, darkGray);
+  setFont(false, 8.1, midGray);
   doc.text('Subtotal', sumX + 0.5, sumY);
-  setFont(true, 8.3, black);
+  setFont(true, 8.3, charcoal);
   doc.text(`S/ ${formatAmount(totals.subtotalGross)}`, rightEdge - 0.5, sumY, { align: 'right' });
   sumY += 4.6;
 
-  setFont(false, 8.1, darkGray);
-  doc.text('Descuentos', sumX + 0.5, sumY);
-  setFont(totals.totalDiscount > 0, 8.3, totals.totalDiscount > 0 ? black : mutedGray);
-  doc.text(
-    totals.totalDiscount > 0 ? `- S/ ${formatAmount(totals.totalDiscount)}` : 'S/ 0.00',
-    rightEdge - 0.5,
-    sumY,
-    { align: 'right' }
-  );
-  sumY += 4.6;
+  if (totals.totalDiscount > 0) {
+    setFont(false, 8.1, midGray);
+    doc.text('Descuentos', sumX + 0.5, sumY);
+    setFont(true, 8.3, charcoal);
+    doc.text(`- S/ ${formatAmount(totals.totalDiscount)}`, rightEdge - 0.5, sumY, {
+      align: 'right',
+    });
+    sumY += 4.6;
+  }
 
   if (igv) {
     drawRule(sumX, sumY - 2.3, rightEdge, sumY - 2.3, lightRule, 0.22);
     sumY += 1.4;
-    setFont(false, 8.1, darkGray);
+    setFont(false, 8.1, midGray);
     doc.text('Op. Gravada', sumX + 0.5, sumY);
-    setFont(true, 8.3, black);
+    setFont(true, 8.3, charcoal);
     doc.text(`S/ ${formatAmount(igv.taxableBase)}`, rightEdge - 0.5, sumY, { align: 'right' });
     sumY += 4.6;
 
-    setFont(false, 8.1, darkGray);
+    setFont(false, 8.1, midGray);
     doc.text('IGV (18%)', sumX + 0.5, sumY);
-    setFont(true, 8.3, black);
+    setFont(true, 8.3, charcoal);
     doc.text(`S/ ${formatAmount(igv.igvAmount)}`, rightEdge - 0.5, sumY, { align: 'right' });
     sumY += 4.6;
   }
 
-  sumY += 0.6;
-  // Visually prominent solid #111111 Total Bar
-  const totalBarH = 10.2;
-  doc.setFillColor(...black);
-  doc.roundedRect(sumX, sumY, sumW, totalBarH, 0.9, 0.9, 'F');
+  sumY += 1.0;
+  const totalBarH = 11.4;
+  doc.setFillColor(...softFill);
+  doc.setDrawColor(...lightRule);
+  doc.setLineWidth(0.32);
+  doc.roundedRect(sumX, sumY, sumW, totalBarH, 1.0, 1.0, 'FD');
 
-  setFont(true, 8.2, white);
-  doc.text('TOTAL A PAGAR', sumX + 3.4, sumY + 6.4);
-  setFont(true, 11.4, white);
-  doc.text(`S/ ${formatAmount(totals.grandTotal)}`, rightEdge - 3.4, sumY + 6.6, {
+  setFont(true, 8.4, charcoal);
+  doc.text('TOTAL', sumX + 3.4, sumY + 7.2);
+  setFont(true, 13.4, charcoal);
+  doc.text(`S/ ${formatAmount(totals.grandTotal)}`, rightEdge - 3.4, sumY + 7.5, {
     align: 'right',
   });
 
-  // --- 5. ENTERPRISE FOOTER ---
-  const contentBottom = Math.max(payY + 4, sumY + totalBarH + 6);
-  const footerY = Math.max(contentBottom + 6, pageHeight - 14);
-  if (footerY <= pageHeight - 8) {
-    drawRule(marginX, footerY - 4.2, rightEdge, footerY - 4.2, lightRule, 0.25);
-    const footerContactParts = [
-      companyPhone ? `WhatsApp: ${companyPhone}` : '',
-      companyWebsite.toLowerCase(),
-    ].filter(Boolean);
+  let afterSplitY = Math.max(payY + 2, sumY + totalBarH + 4);
 
-    setFont(true, 7.6, black);
-    doc.text(companyDisplayName, marginX, footerY);
-    if (footerContactParts.length > 0) {
-      const nameW = doc.getTextWidth(companyDisplayName);
-      setFont(false, 7.4, darkGray);
-      doc.text(`  |  ${footerContactParts.join('  ·  ')}`, marginX + nameW, footerY);
+  // --- 4B. CONDITIONAL "CÓMO PAGAR" BLOCK (ONLY when there is a pending balance) ---
+  if (showHowToPay) {
+    const pendingAmountToPay =
+      !note.autoSyncSinglePayment && reconciliation.state === 'due'
+        ? reconciliation.balanceDue
+        : note.client.status === 'PENDIENTE'
+          ? totals.grandTotal
+          : 0;
+
+    setFont(false, 7.9, charcoal);
+    const hasBothPayCols = Boolean(companyYapePlin && companyBankAccounts);
+    const yapeLines = companyYapePlin
+      ? doc.splitTextToSize(companyYapePlin, hasBothPayCols ? 72 : usableWidth - 8)
+      : [];
+    const bankLines = companyBankAccounts
+      ? doc.splitTextToSize(companyBankAccounts, hasBothPayCols ? 96 : usableWidth - 8)
+      : [];
+    const fallbackLines =
+      !companyYapePlin && !companyBankAccounts
+        ? doc.splitTextToSize(
+            companyPhone
+              ? `Coordina tu pago y envía tu constancia por WhatsApp al ${companyPhone}.`
+              : 'Coordina el pago del saldo pendiente directamente con el vendedor.',
+            usableWidth - 8
+          )
+        : [];
+
+    const bodyLinesCount = Math.max(1, yapeLines.length, bankLines.length, fallbackLines.length);
+    const hasConfirmLine = Boolean((companyYapePlin || companyBankAccounts) && companyPhone);
+    const howToPayH =
+      11.5 +
+      (companyYapePlin || companyBankAccounts ? 4.2 : 0) +
+      bodyLinesCount * 3.8 +
+      (hasConfirmLine ? 6.5 : 2.5);
+
+    if (afterSplitY + howToPayH > pageHeight - footerReserve) {
+      doc.addPage();
+      afterSplitY = drawContinuationHeader();
     }
 
-    setFont(false, 7.5, darkGray);
-    doc.text('Gracias por su preferencia', rightEdge, footerY, { align: 'right' });
+    const boxTop = afterSplitY + 1;
+    doc.setFillColor(...softFill);
+    doc.setDrawColor(...lightRule);
+    doc.setLineWidth(0.28);
+    doc.roundedRect(marginX, boxTop, usableWidth, howToPayH, 1, 1, 'FD');
+
+    let curY = boxTop + 5.0;
+    setFont(true, 7.6, charcoal);
+    doc.text('CÓMO PAGAR', marginX + 3.5, curY);
+    if (pendingAmountToPay > 0) {
+      setFont(true, 8.0, charcoal);
+      doc.text(
+        `Saldo por cancelar: S/ ${formatAmount(pendingAmountToPay)}`,
+        rightEdge - 3.5,
+        curY,
+        { align: 'right' }
+      );
+    }
+    curY += 2.0;
+    drawRule(marginX + 3.5, curY, rightEdge - 3.5, curY, lightRule, 0.22);
+    curY += 4.2;
+
+    if (hasBothPayCols) {
+      setFont(true, 7.0, midGray);
+      doc.text('YAPE / PLIN', marginX + 3.5, curY);
+      doc.text('CUENTAS BANCARIAS', marginX + 80, curY);
+      curY += 3.8;
+      setFont(false, 7.8, charcoal);
+      doc.text(yapeLines, marginX + 3.5, curY);
+      doc.text(bankLines, marginX + 80, curY);
+      curY += Math.max(yapeLines.length, bankLines.length) * 3.8;
+    } else if (companyYapePlin) {
+      setFont(true, 7.0, midGray);
+      doc.text('YAPE / PLIN', marginX + 3.5, curY);
+      curY += 3.8;
+      setFont(false, 7.8, charcoal);
+      doc.text(yapeLines, marginX + 3.5, curY);
+      curY += yapeLines.length * 3.8;
+    } else if (companyBankAccounts) {
+      setFont(true, 7.0, midGray);
+      doc.text('CUENTAS BANCARIAS', marginX + 3.5, curY);
+      curY += 3.8;
+      setFont(false, 7.8, charcoal);
+      doc.text(bankLines, marginX + 3.5, curY);
+      curY += bankLines.length * 3.8;
+    } else {
+      setFont(false, 7.8, midGray);
+      doc.text(fallbackLines, marginX + 3.5, curY);
+      curY += fallbackLines.length * 3.8;
+    }
+
+    if (hasConfirmLine) {
+      curY += 1.0;
+      drawRule(marginX + 3.5, curY, rightEdge - 3.5, curY, lightRule, 0.2);
+      curY += 3.8;
+      setFont(false, 7.4, midGray);
+      doc.text(
+        `Envía tu constancia al WhatsApp ${companyPhone} indicando el N° ${docNumber}.`,
+        marginX + 3.5,
+        curY
+      );
+    }
+
+    afterSplitY = boxTop + howToPayH + 4;
+  }
+
+  // --- 5. FOOTER: WARRANTY + WHATSAPP QR + COMPANY CONTACT ---
+  const qrSizeMm = 17.5;
+  const warrantyMaxW = qrDataUrl ? usableWidth - 54 : usableWidth;
+  setFont(false, 7.5, midGray);
+  const warrantyLines = companyWarranty
+    ? doc.splitTextToSize(companyWarranty, warrantyMaxW)
+    : [];
+  const warrantySectionH =
+    companyWarranty || qrDataUrl
+      ? Math.max(qrDataUrl ? qrSizeMm + 4 : 0, warrantyLines.length * 3.5 + 7.5)
+      : 0;
+  const totalFooterH = warrantySectionH + 11;
+
+  if (afterSplitY + totalFooterH > pageHeight - 10) {
+    doc.addPage();
+    afterSplitY = drawContinuationHeader();
+  }
+
+  const bottomLineY = pageHeight - 13;
+  if (companyWarranty || qrDataUrl) {
+    const warrantyBlockTop = Math.max(afterSplitY + 2, bottomLineY - warrantySectionH - 4.5);
+    drawRule(marginX, warrantyBlockTop, rightEdge, warrantyBlockTop, lightRule, 0.25);
+
+    const contentY = warrantyBlockTop + 4.2;
+    if (companyWarranty) {
+      setFont(true, 7.2, charcoal);
+      doc.text('GARANTÍA Y CONDICIONES', marginX, contentY);
+      setFont(false, 7.5, midGray);
+      doc.text(warrantyLines, marginX, contentY + 4.0);
+    } else if (qrDataUrl) {
+      setFont(false, 7.5, midGray);
+      doc.text(
+        'Escanea el código QR para escribirnos directamente por WhatsApp sobre esta nota de venta.',
+        marginX,
+        contentY + 6.5
+      );
+    }
+
+    if (qrDataUrl) {
+      const qrX = rightEdge - qrSizeMm;
+      const qrY = warrantyBlockTop + 2.8;
+      doc.setDrawColor(...lightRule);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(qrX - 0.8, qrY - 0.8, qrSizeMm + 1.6, qrSizeMm + 1.6, 0.8, 0.8, 'S');
+      doc.addImage(qrDataUrl, 'PNG', qrX, qrY, qrSizeMm, qrSizeMm);
+
+      const labelRightX = qrX - 3.2;
+      drawRule(
+        labelRightX - 30,
+        warrantyBlockTop + 3.0,
+        labelRightX - 30,
+        warrantyBlockTop + qrSizeMm + 2.5,
+        lightRule,
+        0.22
+      );
+      setFont(true, 7.2, charcoal);
+      doc.text('WHATSAPP', labelRightX, qrY + 5.2, { align: 'right' });
+      if (primaryWhatsappDisplay) {
+        setFont(false, 7.4, midGray);
+        doc.text(primaryWhatsappDisplay, labelRightX, qrY + 9.4, { align: 'right' });
+      }
+      setFont(false, 6.8, midGray);
+      doc.text('Escanea para consultar', labelRightX, qrY + 13.4, { align: 'right' });
+    }
+  }
+
+  // Final Bottom Contact Line on Last Page
+  drawRule(marginX, bottomLineY - 4.0, rightEdge, bottomLineY - 4.0, lightRule, 0.25);
+  const footerContactParts = [
+    companyPhone ? `WhatsApp: ${companyPhone}` : '',
+    companyWebsite,
+  ].filter(Boolean);
+
+  setFont(true, 7.6, charcoal);
+  doc.text(companyDisplayName, marginX, bottomLineY);
+  if (footerContactParts.length > 0) {
+    const nameW = doc.getTextWidth(companyDisplayName);
+    setFont(false, 7.4, midGray);
+    doc.text(`  |  ${footerContactParts.join('  ·  ')}`, marginX + nameW, bottomLineY);
+  }
+
+  const totalPagesCount = doc.getNumberOfPages();
+  setFont(false, 7.4, midGray);
+  doc.text(
+    totalPagesCount > 1 ? 'Gracias por su preferencia' : 'Gracias por su preferencia',
+    totalPagesCount > 1 ? rightEdge - 26 : rightEdge,
+    bottomLineY,
+    { align: 'right' }
+  );
+
+  // Page numbering across all pages when multi-page
+  if (totalPagesCount > 1) {
+    for (let p = 1; p <= totalPagesCount; p++) {
+      doc.setPage(p);
+      setFont(false, 7.2, midGray);
+      doc.text(`Página ${p} de ${totalPagesCount}`, rightEdge, bottomLineY, { align: 'right' });
+    }
   }
 
   const fileName = `Nota-de-Venta-${docNumber}.pdf`;

@@ -590,6 +590,178 @@ test('company logo sanitization, primary WhatsApp selection, and note snapshot p
   assert.equal(sanitizedHistorical?.company.logo, tinyPng);
 });
 
+test('PAGADO display label, auto status calculation, dd/mm/aaaa dates, and conditional helpers work accurately', async () => {
+  const {
+    buildSalesNoteWhatsappUrl,
+    computeAutoSaleNoteStatus,
+    computeNoteTotals,
+    computePaymentReconciliation,
+    createDefaultClient,
+    createDefaultCompany,
+    extractPrimaryWhatsappDigits,
+    filterSavedNotes,
+    formatNoteDateDisplay,
+    formatSaleNoteStatusLabel,
+    getVisibleTableColumns,
+    paginateSalesNoteItems,
+    sanitizeSaleNoteData,
+    shouldShowHowToPayBlock,
+  } = await import('./salesNote');
+
+  // PAGADO label while keeping internal CANCELADO backward compatibility
+  assert.equal(formatSaleNoteStatusLabel('CANCELADO'), 'PAGADO');
+  assert.equal(formatSaleNoteStatusLabel('PARCIAL'), 'PARCIAL');
+  assert.equal(formatSaleNoteStatusLabel('PENDIENTE'), 'PENDIENTE');
+  assert.equal(formatSaleNoteStatusLabel('ANULADO'), 'ANULADO');
+
+  // sanitizeSaleNoteData accepts both legacy CANCELADO and new PAGADO
+  const fromPagado = sanitizeSaleNoteData({
+    series: 'NV01',
+    correlative: 9,
+    client: { name: 'Ana', status: 'PAGADO' },
+    items: [],
+    payments: [],
+  });
+  assert.equal(fromPagado?.client.status, 'CANCELADO');
+
+  // Auto status calculation from payment amount
+  assert.equal(computeAutoSaleNoteStatus('PENDIENTE', 100, 100, true), 'CANCELADO');
+  assert.equal(computeAutoSaleNoteStatus('CANCELADO', 100, 0, false), 'PENDIENTE');
+  assert.equal(computeAutoSaleNoteStatus('CANCELADO', 100, 40, false), 'PARCIAL');
+  assert.equal(computeAutoSaleNoteStatus('PARCIAL', 100, 100, false), 'CANCELADO');
+  assert.equal(computeAutoSaleNoteStatus('ANULADO', 100, 100, true), 'ANULADO');
+
+  // dd/mm/aaaa display formatting
+  assert.equal(formatNoteDateDisplay('2026-12-15 / 14:30:00'), '15/12/2026');
+  assert.equal(formatNoteDateDisplay('2026-01-05'), '05/01/2026');
+  assert.equal(formatNoteDateDisplay('15/12/2026'), '15/12/2026');
+
+  // Dynamic table columns hide empty optional columns
+  const minimalItem = {
+    id: 'm1',
+    sku: '',
+    quantity: 1,
+    unit: 'UND',
+    description: 'Servicio técnico',
+    model: '',
+    brand: '',
+    catalogPrice: 50,
+    unitPrice: 50,
+    discountMode: 'amount' as const,
+    discountValue: 0,
+  };
+  assert.deepEqual(getVisibleTableColumns([minimalItem]), {
+    showSku: false,
+    showDiscount: false,
+    showBrand: false,
+  });
+  assert.deepEqual(
+    getVisibleTableColumns([{ ...minimalItem, sku: 'SRV-01', discountValue: 5, brand: 'TECRUTA' }]),
+    { showSku: true, showDiscount: true, showBrand: true }
+  );
+
+  // Conditional "Cómo pagar" block: hidden when PAGADO or ANULADO, visible when PENDIENTE / PARCIAL
+  const baseNote = {
+    series: 'NV01',
+    correlative: 1,
+    company: createDefaultCompany(['970855278'], 'tecruta.com'),
+    client: { ...createDefaultClient(), status: 'CANCELADO' as const },
+    issueDateTime: '2026-12-15 / 10:00:00',
+    dueDate: '2026-12-15',
+    seller: 'Paul',
+    items: [minimalItem],
+    paymentCondition: 'Contado' as const,
+    payments: [{ id: 'p1', method: 'Yape' as const, amount: 50 }],
+    autoSyncSinglePayment: true,
+    notes: '',
+  };
+  const paidTotals = computeNoteTotals(baseNote.items, baseNote.payments, true);
+  const paidRec = computePaymentReconciliation(paidTotals.grandTotal, paidTotals.totalPaid);
+  assert.equal(shouldShowHowToPayBlock(baseNote, paidTotals, paidRec), false);
+
+  const partialNote = {
+    ...baseNote,
+    client: { ...baseNote.client, status: 'PARCIAL' as const },
+    payments: [{ id: 'p1', method: 'Yape' as const, amount: 20 }],
+    autoSyncSinglePayment: false,
+  };
+  const partialTotals = computeNoteTotals(partialNote.items, partialNote.payments, false);
+  const partialRec = computePaymentReconciliation(partialTotals.grandTotal, partialTotals.totalPaid);
+  assert.equal(shouldShowHowToPayBlock(partialNote, partialTotals, partialRec), true);
+
+  const annulledNote = {
+    ...partialNote,
+    client: { ...partialNote.client, status: 'ANULADO' as const },
+  };
+  assert.equal(shouldShowHowToPayBlock(annulledNote, partialTotals, partialRec), false);
+
+  // WhatsApp URL & primary digits extraction
+  assert.equal(extractPrimaryWhatsappDigits('970 855 278 / 919 147 293'), '51970855278');
+  assert.equal(extractPrimaryWhatsappDigits(''), '');
+  const waUrl = buildSalesNoteWhatsappUrl('970 855 278', 'NV01-00000001', 'TECRUTA');
+  assert.ok(waUrl.startsWith('https://wa.me/51970855278?text='));
+  assert.equal(buildSalesNoteWhatsappUrl('', 'NV01-00000001', 'TECRUTA'), '');
+
+  // Pagination: 1 item fits in 1 page, 30 items split across multiple pages with zero item loss
+  assert.equal(paginateSalesNoteItems([minimalItem]).length, 1);
+  const thirtyItems = Array.from({ length: 30 }, (_, i) => ({
+    ...minimalItem,
+    id: `it-${i + 1}`,
+    description: `Producto de prueba #${i + 1} con descripción legible`,
+  }));
+  const pages = paginateSalesNoteItems(thirtyItems);
+  assert.ok(pages.length >= 2);
+  assert.equal(
+    pages.reduce((sum, page) => sum + page.length, 0),
+    30
+  );
+
+  // Searching "pagado" in saved notes matches internal CANCELADO notes
+  const savedList = [
+    {
+      id: 'sn_pagado_test',
+      createdAt: '2026-12-15T10:00:00.000Z',
+      updatedAt: '2026-12-15T10:00:00.000Z',
+      data: baseNote,
+    },
+  ];
+  assert.equal(filterSavedNotes(savedList, 'pagado').length, 1);
+});
+
+test('shared company settings preserve optional Yape/Plin, bank accounts, warranty, and intentionally empty website', async () => {
+  const { applySharedCompanySettings, defaults, extractSharedCompanyConfig } = await import(
+    './catalog'
+  );
+  const { resolveSalesNoteDefaults } = await import('./salesNote');
+
+  const updated = applySharedCompanySettings(defaults, {
+    companyName: 'TECRUTA',
+    ruc: '',
+    addressLine1: '',
+    website: '',
+    email: '',
+    whatsapps: ['970855278'],
+    defaultSeller: 'Paul',
+    logo: '',
+    yapePlin: 'Yape / Plin: 970 855 278 (Paul)',
+    bankAccounts: 'BCP Soles: 191-12345678-0-99',
+    warrantyText: 'Garantía de 6 meses por fallas de fábrica.',
+  });
+
+  const extracted = extractSharedCompanyConfig(updated);
+  assert.equal(extracted.website, '');
+  assert.equal(extracted.yapePlin, 'Yape / Plin: 970 855 278 (Paul)');
+  assert.equal(extracted.bankAccounts, 'BCP Soles: 191-12345678-0-99');
+  assert.equal(extracted.warrantyText, 'Garantía de 6 meses por fallas de fábrica.');
+
+  const resolved = resolveSalesNoteDefaults(updated);
+  assert.equal(resolved.company.addressLine2, '');
+  assert.equal(resolved.company.yapePlin, 'Yape / Plin: 970 855 278 (Paul)');
+  assert.equal(resolved.company.bankAccounts, 'BCP Soles: 191-12345678-0-99');
+  assert.equal(resolved.company.warrantyText, 'Garantía de 6 meses por fallas de fábrica.');
+});
+
+
 
 
 

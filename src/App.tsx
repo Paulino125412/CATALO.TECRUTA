@@ -570,7 +570,11 @@ export default function App() {
       {(toast || downloading) && (
         <div
           role="status"
-          className="no-print fixed bottom-5 right-5 z-50 max-w-md bg-slate-900 text-white border border-slate-700 rounded-xl px-4 py-3.5 shadow-xl flex items-start gap-3 text-xs"
+          className={`no-print fixed ${
+            workspace === 'sales_note'
+              ? 'bottom-20 left-4 right-4 sm:left-auto sm:right-5'
+              : 'bottom-5 right-5'
+          } z-50 max-w-md bg-[#2B2B2B] text-white border border-[#404040] rounded-xl px-4 py-3 shadow-xl flex items-start gap-3 text-xs`}
         >
           {downloading ? (
             <div className="w-4 h-4 border-2 border-slate-500 border-t-[#FFD02C] rounded-full animate-spin shrink-0 mt-0.5" />

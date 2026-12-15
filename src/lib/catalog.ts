@@ -184,6 +184,9 @@ export type SalesNoteProfile = {
   defaultSeller: string;
   series: string;
   correlative: number;
+  yapePlin?: string;
+  bankAccounts?: string;
+  warrantyText?: string;
 };
 
 export type Settings = {
@@ -1771,6 +1774,9 @@ export type SharedCompanyConfig = {
   whatsapps: string[];
   defaultSeller: string;
   logo?: string;
+  yapePlin?: string;
+  bankAccounts?: string;
+  warrantyText?: string;
 };
 
 export function sanitizeCompanyLogo(raw: unknown): string {
@@ -1811,23 +1817,27 @@ export function formatWhatsappsAsPhoneLine(whatsapps: string[]): string {
 export function extractSharedCompanyConfig(settings: Settings): SharedCompanyConfig {
   const profile = settings.salesNoteProfile;
   const activePhones = validWhatsapps(settings.whatsapps);
-  const website = (
-    settings.pdfDesign?.coverWebsite ||
-    profile?.addressLine2 ||
-    'tecruta.com'
-  )
+  const hasExplicitProfileWebsite = profile !== undefined && profile.addressLine2 !== undefined;
+  const rawWebsite = hasExplicitProfileWebsite
+    ? profile.addressLine2
+    : settings.pdfDesign?.coverWebsite || 'tecruta.com';
+  const website = rawWebsite
     .trim()
-    .replace(/^https?:\/\//i, '');
+    .replace(/^https?:\/\//i, '')
+    .toLowerCase();
 
   return {
     companyName: (profile?.companyName || 'TECRUTA').trim() || 'TECRUTA',
     ruc: (profile?.ruc || '').trim(),
     addressLine1: (profile?.addressLine1 || '').trim(),
-    website: website || 'tecruta.com',
+    website,
     email: (profile?.email || '').trim(),
     whatsapps: activePhones,
     defaultSeller: (profile?.defaultSeller || '').trim(),
     logo: sanitizeCompanyLogo(settings.logo),
+    yapePlin: (profile?.yapePlin || '').trim(),
+    bankAccounts: (profile?.bankAccounts || '').trim(),
+    warrantyText: (profile?.warrantyText || '').trim(),
   };
 }
 
@@ -1836,25 +1846,39 @@ export function applySharedCompanySettings(
   input: SharedCompanyConfig
 ): Settings {
   const cleanedWhatsapps = validWhatsapps(input.whatsapps);
-  const cleanedWebsite =
-    input.website.trim().replace(/^https?:\/\//i, '') || 'tecruta.com';
+  const cleanedWebsite = input.website.trim().replace(/^https?:\/\//i, '');
   const prevProfile = currentSettings.salesNoteProfile;
   const phoneLine = formatWhatsappsAsPhoneLine(cleanedWhatsapps);
   const nextLogo =
     input.logo !== undefined
       ? sanitizeCompanyLogo(input.logo)
       : sanitizeCompanyLogo(currentSettings.logo);
+  const yapePlin =
+    input.yapePlin !== undefined
+      ? input.yapePlin.trim()
+      : (prevProfile?.yapePlin || '').trim();
+  const bankAccounts =
+    input.bankAccounts !== undefined
+      ? input.bankAccounts.trim()
+      : (prevProfile?.bankAccounts || '').trim();
+  const warrantyText =
+    input.warrantyText !== undefined
+      ? input.warrantyText.trim()
+      : (prevProfile?.warrantyText || '').trim();
 
   const nextProfile: SalesNoteProfile = {
     companyName: input.companyName.trim() || 'TECRUTA',
     ruc: input.ruc.trim(),
     addressLine1: input.addressLine1.trim(),
-    addressLine2: cleanedWebsite.toUpperCase(),
+    addressLine2: cleanedWebsite ? cleanedWebsite.toUpperCase() : '',
     email: input.email.trim(),
     phone: phoneLine,
     defaultSeller: input.defaultSeller.trim(),
     series: prevProfile?.series || 'NV01',
     correlative: Math.max(1, Math.floor(Number(prevProfile?.correlative) || 1)),
+    ...(yapePlin ? { yapePlin } : { yapePlin: '' }),
+    ...(bankAccounts ? { bankAccounts } : { bankAccounts: '' }),
+    ...(warrantyText ? { warrantyText } : { warrantyText: '' }),
   };
 
   return {
@@ -1863,7 +1887,7 @@ export function applySharedCompanySettings(
     whatsapps: cleanedWhatsapps,
     pdfDesign: {
       ...currentSettings.pdfDesign,
-      coverWebsite: cleanedWebsite,
+      coverWebsite: cleanedWebsite || currentSettings.pdfDesign.coverWebsite || 'tecruta.com',
     },
     salesNoteProfile: nextProfile,
   };
