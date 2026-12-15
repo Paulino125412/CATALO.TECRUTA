@@ -530,6 +530,67 @@ test('JSON and CSV backup serialization, formula neutralization, and import roun
   assert.throws(() => parseImportedSalesNotes('{bad json', 'broken.json'));
 });
 
+test('company logo sanitization, primary WhatsApp selection, and note snapshot preservation work safely', async () => {
+  const {
+    applySharedCompanySettings,
+    defaults,
+    extractSharedCompanyConfig,
+    sanitizeCompanyLogo,
+    setPrimaryWhatsapp,
+  } = await import('./catalog');
+  const { resolveSalesNoteDefaults, sanitizeSaleNoteData } = await import('./salesNote');
+
+  // Primary WhatsApp ordering moves chosen number to index 0
+  assert.deepEqual(setPrimaryWhatsapp(['970855278', '919147293', '999888777'], 1), [
+    '919147293',
+    '970855278',
+    '999888777',
+  ]);
+
+  // Safe logo validation accepts clean PNG data URLs and blocks arbitrary URLs or scripts
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  assert.equal(sanitizeCompanyLogo(tinyPng), tinyPng);
+  assert.equal(sanitizeCompanyLogo('https://evil.example/logo.png'), '');
+  assert.equal(sanitizeCompanyLogo('javascript:alert(1)'), '');
+
+  // Shared settings round-trip with logo and primary WhatsApp
+  const updatedSettings = applySharedCompanySettings(defaults, {
+    companyName: 'TECRUTA PERÚ S.A.C.',
+    ruc: '20601234567',
+    addressLine1: 'Av. Javier Prado 123',
+    website: 'tecruta.com',
+    email: 'ventas@tecruta.com',
+    whatsapps: ['919147293', '970855278'],
+    defaultSeller: 'Paul',
+    logo: tinyPng,
+  });
+
+  const extracted = extractSharedCompanyConfig(updatedSettings);
+  assert.equal(extracted.logo, tinyPng);
+  assert.equal(extracted.whatsapps[0], '919147293');
+
+  const resolved = resolveSalesNoteDefaults(updatedSettings);
+  assert.equal(resolved.company.logo, tinyPng);
+  assert.equal(resolved.company.name, 'TECRUTA PERÚ S.A.C.');
+
+  // Sanitized historical note retains its own logo snapshot safely
+  const sanitizedHistorical = sanitizeSaleNoteData({
+    series: 'NV01',
+    correlative: 3,
+    company: {
+      name: 'TECRUTA ANTIGUO',
+      ruc: '20111111111',
+      logo: tinyPng,
+    },
+    items: [],
+    payments: [],
+  });
+  assert.equal(sanitizedHistorical?.company.name, 'TECRUTA ANTIGUO');
+  assert.equal(sanitizedHistorical?.company.logo, tinyPng);
+});
+
+
 
 
 

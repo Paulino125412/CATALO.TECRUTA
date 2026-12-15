@@ -1770,7 +1770,28 @@ export type SharedCompanyConfig = {
   email: string;
   whatsapps: string[];
   defaultSeller: string;
+  logo?: string;
 };
+
+export function sanitizeCompanyLogo(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 450_000) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^\/[a-zA-Z0-9/_.-]+\.(png|jpe?g|webp|svg)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
+export function setPrimaryWhatsapp(whatsapps: string[], index: number): string[] {
+  const cleaned = validWhatsapps(whatsapps);
+  if (index <= 0 || index >= cleaned.length) return cleaned;
+  const target = cleaned[index];
+  return [target, ...cleaned.filter((_, i) => i !== index)];
+}
 
 export function parseWhatsappListInput(raw: string): string[] {
   return validWhatsapps(
@@ -1806,6 +1827,7 @@ export function extractSharedCompanyConfig(settings: Settings): SharedCompanyCon
     email: (profile?.email || '').trim(),
     whatsapps: activePhones,
     defaultSeller: (profile?.defaultSeller || '').trim(),
+    logo: sanitizeCompanyLogo(settings.logo),
   };
 }
 
@@ -1818,6 +1840,10 @@ export function applySharedCompanySettings(
     input.website.trim().replace(/^https?:\/\//i, '') || 'tecruta.com';
   const prevProfile = currentSettings.salesNoteProfile;
   const phoneLine = formatWhatsappsAsPhoneLine(cleanedWhatsapps);
+  const nextLogo =
+    input.logo !== undefined
+      ? sanitizeCompanyLogo(input.logo)
+      : sanitizeCompanyLogo(currentSettings.logo);
 
   const nextProfile: SalesNoteProfile = {
     companyName: input.companyName.trim() || 'TECRUTA',
@@ -1833,6 +1859,7 @@ export function applySharedCompanySettings(
 
   return {
     ...currentSettings,
+    logo: nextLogo,
     whatsapps: cleanedWhatsapps,
     pdfDesign: {
       ...currentSettings.pdfDesign,

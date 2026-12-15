@@ -7,6 +7,7 @@ import {
   formatPhoneDisplay,
   formatWhatsappsAsPhoneLine,
   norm,
+  sanitizeCompanyLogo,
   spec,
 } from './catalog.ts';
 
@@ -31,6 +32,7 @@ export type SaleNoteCompany = {
   addressLine2: string;
   email: string;
   phone: string;
+  logo?: string;
 };
 
 export type SaleNoteClient = {
@@ -447,13 +449,16 @@ function cleanLegacyPlaceholder(value: string | undefined, blocked: Set<string>)
 
 export function loadSavedCompany(
   whatsapps: string[] = [],
-  website = 'tecruta.com'
+  website = 'tecruta.com',
+  logo = ''
 ): SaleNoteCompany {
   const fallback = createDefaultCompany(whatsapps, website);
+  const safeLogo = sanitizeCompanyLogo(logo);
   try {
     const raw = localStorage.getItem(SALE_NOTE_COMPANY_STORAGE_KEY);
-    if (!raw) return fallback;
+    if (!raw) return safeLogo ? { ...fallback, logo: safeLogo } : fallback;
     const parsed = JSON.parse(raw) as Partial<SaleNoteCompany>;
+    const resolvedLogo = safeLogo || sanitizeCompanyLogo(parsed.logo);
     return {
       name: (parsed.name || fallback.name).trim() || 'TECRUTA',
       ruc: (parsed.ruc || '').trim(),
@@ -461,13 +466,16 @@ export function loadSavedCompany(
       addressLine2: (parsed.addressLine2 ?? fallback.addressLine2).trim(),
       email: cleanLegacyPlaceholder(parsed.email, LEGACY_PLACEHOLDER_EMAILS),
       phone: (parsed.phone ?? fallback.phone).trim(),
+      ...(resolvedLogo ? { logo: resolvedLogo } : {}),
     };
   } catch {
-    return fallback;
+    return safeLogo ? { ...fallback, logo: safeLogo } : fallback;
   }
 }
 
-export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 'pdfDesign' | 'salesNoteProfile'>): {
+export function resolveSalesNoteDefaults(
+  settings: Pick<Settings, 'whatsapps' | 'pdfDesign' | 'salesNoteProfile'> & { logo?: string }
+): {
   company: SaleNoteCompany;
   defaultSeller: string;
   series: string;
@@ -477,6 +485,7 @@ export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 
   const normalizedWebsiteUpper = website.replace(/^https?:\/\//i, '').toUpperCase();
   const syncedWhatsappPhone = formatWhatsappsAsPhoneLine(settings.whatsapps);
   const savedProfile: SalesNoteProfile | undefined = settings.salesNoteProfile;
+  const safeLogo = sanitizeCompanyLogo(settings.logo);
 
   if (savedProfile) {
     return {
@@ -490,6 +499,7 @@ export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 
             : normalizedWebsiteUpper,
         email: savedProfile.email || '',
         phone: syncedWhatsappPhone || savedProfile.phone || '',
+        ...(safeLogo ? { logo: safeLogo } : {}),
       },
       defaultSeller: savedProfile.defaultSeller || '',
       series: savedProfile.series || 'NV01',
@@ -499,7 +509,7 @@ export function resolveSalesNoteDefaults(settings: Pick<Settings, 'whatsapps' | 
 
   const localCounter = loadSavedCorrelative();
   return {
-    company: loadSavedCompany(settings.whatsapps, website),
+    company: loadSavedCompany(settings.whatsapps, website, safeLogo),
     defaultSeller: '',
     series: localCounter.series,
     correlative: localCounter.correlative,
@@ -634,6 +644,8 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
 
   const fallbackDates = getLimaDateAndTime();
 
+  const sanitizedLogo = sanitizeCompanyLogo(rawCompany.logo);
+
   return {
     series,
     correlative,
@@ -644,6 +656,7 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
       addressLine2: capString(rawCompany.addressLine2, 200),
       email: capString(rawCompany.email, 140),
       phone: capString(rawCompany.phone, 80),
+      ...(sanitizedLogo ? { logo: sanitizedLogo } : {}),
     },
     client: {
       name: capString(rawClient.name, 160),

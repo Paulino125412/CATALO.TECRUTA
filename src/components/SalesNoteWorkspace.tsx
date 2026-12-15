@@ -12,13 +12,10 @@ import {
   RefreshCw,
   Eye,
   Pencil,
-  CheckCircle2,
   Save,
   X,
   Archive,
   Truck,
-  ChevronDown,
-  ChevronUp,
   UserCheck,
   Package,
   AlertTriangle,
@@ -93,7 +90,7 @@ function nextRowId(prefix: string): string {
 function ProductThumb({ src }: { src?: string }) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
-    return <Package className="w-4 h-4 text-slate-400" />;
+    return <Package className="w-4 h-4 text-[#404040]/50" />;
   }
   return (
     <img
@@ -178,12 +175,114 @@ function SmartNumberInput({
   );
 }
 
-const STATUS_BUTTON_ACTIVE: Record<SaleNoteStatus, string> = {
-  CANCELADO: 'bg-emerald-50 text-emerald-800 border-emerald-500/50 ring-1 ring-emerald-500/20',
-  PENDIENTE: 'bg-amber-50 text-amber-800 border-amber-500/50 ring-1 ring-amber-500/20',
-  PARCIAL: 'bg-blue-50 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/20',
-  ANULADO: 'bg-slate-100 text-slate-800 border-slate-400/70 ring-1 ring-slate-400/20',
-};
+function StatusIndicatorDot({ status, active }: { status: SaleNoteStatus; active: boolean }) {
+  if (status === 'CANCELADO') {
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+          active ? 'bg-white' : 'bg-[#111111]'
+        }`}
+      />
+    );
+  }
+  if (status === 'PARCIAL') {
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-block w-2 h-2 rounded-full border-[1.5px] shrink-0 ${
+          active ? 'border-white bg-white/45' : 'border-[#111111] bg-[#404040]/45'
+        }`}
+      />
+    );
+  }
+  if (status === 'PENDIENTE') {
+    return (
+      <span
+        aria-hidden="true"
+        className={`inline-block w-2 h-2 rounded-full border-[1.5px] shrink-0 ${
+          active ? 'border-white bg-transparent' : 'border-[#404040] bg-white'
+        }`}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-block w-2 h-0.5 rounded-full shrink-0 ${
+        active ? 'bg-white/80' : 'bg-[#404040]'
+      }`}
+    />
+  );
+}
+
+const A4_LOGICAL_WIDTH = 794;
+const A4_LOGICAL_MIN_HEIGHT = 1123;
+
+/**
+ * Scales the full 794x1123 A4 document proportionally to fit the available column width
+ * with zero horizontal scrolling, centered cleanly, while printing at native 1:1 A4 size.
+ */
+function ScaledA4Preview({ note }: { note: SaleNoteDocumentData }) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const sheetMeasureRef = useRef<HTMLDivElement>(null);
+  const [stageWidth, setStageWidth] = useState(560);
+  const [sheetHeight, setSheetHeight] = useState(A4_LOGICAL_MIN_HEIGHT);
+
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl || typeof ResizeObserver === 'undefined') return;
+    const updateWidth = () => {
+      const next = stageEl.clientWidth;
+      if (next > 0) setStageWidth(next);
+    };
+    updateWidth();
+    const ro = new ResizeObserver(updateWidth);
+    ro.observe(stageEl);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const sheetEl = sheetMeasureRef.current;
+    if (!sheetEl || typeof ResizeObserver === 'undefined') return;
+    const updateHeight = () => {
+      const h = sheetEl.offsetHeight;
+      if (h > 0) setSheetHeight(Math.max(A4_LOGICAL_MIN_HEIGHT, h));
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(sheetEl);
+    return () => ro.disconnect();
+  }, [note]);
+
+  const scale = Math.min(1, Math.max(0.32, stageWidth / A4_LOGICAL_WIDTH));
+  const scaledW = Math.round(A4_LOGICAL_WIDTH * scale);
+  const scaledH = Math.ceil(sheetHeight * scale);
+
+  return (
+    <div
+      ref={stageRef}
+      data-testid="sales-note-preview-stage"
+      className="sales-note-scale-outer w-full flex justify-center overflow-hidden"
+    >
+      <div
+        className="relative shrink-0 shadow-[0_6px_24px_rgba(17,17,17,0.08)] ring-1 ring-[#E5E5E5] rounded-[2px] bg-white overflow-hidden print:shadow-none print:ring-0 print:rounded-none"
+        style={{ width: `${scaledW}px`, height: `${scaledH}px` }}
+      >
+        <div
+          ref={sheetMeasureRef}
+          className="sales-note-scale-inner origin-top-left"
+          style={{
+            width: `${A4_LOGICAL_WIDTH}px`,
+            transform: `scale(${scale})`,
+          }}
+        >
+          <SalesNoteDocument id="sales-note-printable" note={note} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const [note, setNote] = useState<SaleNoteDocumentData>(() => {
@@ -219,19 +318,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [clientDropdownOpen, setClientDropdownOpen] = useState(false);
-  const [showExtraDocFields, setShowExtraDocFields] = useState(false);
   const [expandedItemIds, setExpandedItemIds] = useState<Record<string, boolean>>({});
   const [mobileView, setMobileView] = useState<'editor' | 'preview'>('editor');
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [lastAdded, setLastAdded] = useState<{
-    itemId: string;
-    sku: string;
-    name: string;
-    quantity: number;
-    unitPrice: number;
-    exceedsStock?: boolean;
-    availableStock?: number;
-  } | null>(null);
+  const [confirmingNewNote, setConfirmingNewNote] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -242,13 +332,13 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       profile: data.settings.salesNoteProfile || null,
       whatsapps: data.settings.whatsapps || [],
       website: data.settings.pdfDesign?.coverWebsite || '',
+      logo: data.settings.logo || '',
     })
   );
   const prevDefaultSellerRef = useRef<string>(
     data.settings.salesNoteProfile?.defaultSeller || ''
   );
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasInitializedCorrelativeRef = useRef(false);
   const savingLockRef = useRef(false);
   const editingNoteIdRef = useRef<string | null>(null);
@@ -270,9 +360,13 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     return () => cancelAnimationFrame(raf1);
   }, [activeSubTab, note]);
 
-  // Global keyboard shortcut: "/" or Ctrl+K focuses product search immediately
+  // Global keyboard shortcut: "/" or Ctrl+K focuses product search; Escape closes new-note confirmation
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && confirmingNewNote) {
+        setConfirmingNewNote(false);
+        return;
+      }
       if (activeSubTab !== 'editor') return;
       const target = e.target as HTMLElement | null;
       const isInputFocused =
@@ -294,7 +388,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeSubTab]);
+  }, [activeSubTab, confirmingNewNote]);
 
   // Load persisted sales notes from Express server on mount
   useEffect(() => {
@@ -331,12 +425,13 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     };
   }, []);
 
-  // Sync shared company profile & WhatsApp when updated from header modal or server
+  // Sync shared company profile & WhatsApp ONLY for new unsaved drafts (never mutates historical notes)
   useEffect(() => {
     const incomingJson = JSON.stringify({
       profile: data.settings.salesNoteProfile || null,
       whatsapps: data.settings.whatsapps || [],
       website: data.settings.pdfDesign?.coverWebsite || '',
+      logo: data.settings.logo || '',
     });
     if (incomingJson === lastSyncedSharedCompanyRef.current || editingNoteId) return;
     lastSyncedSharedCompanyRef.current = incomingJson;
@@ -355,10 +450,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     }));
   }, [data.settings, editingNoteId, savedNotes]);
 
-  // Keep localStorage fallback synced
+  // Keep localStorage fallback synced only for non-historical drafts
   useEffect(() => {
-    saveCompanyProfile(note.company);
-  }, [note.company]);
+    if (!editingNoteId) {
+      saveCompanyProfile(note.company);
+    }
+  }, [note.company, editingNoteId]);
 
   useEffect(() => {
     if (!editingNoteId) {
@@ -369,7 +466,6 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   useEffect(() => {
     return () => {
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
-      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, []);
 
@@ -471,21 +567,54 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     return currentSnapshot !== lastSavedSnapshot;
   }, [editingNoteId, note.items.length, currentSnapshot, lastSavedSnapshot]);
 
+  const hasDraftInput = useMemo(() => {
+    if (editingNoteId) return false;
+    return (
+      note.items.length > 0 ||
+      note.client.name.trim().length > 0 ||
+      note.client.docNumber.trim().length > 0 ||
+      note.client.phone.trim().length > 0 ||
+      note.notes.trim().length > 0
+    );
+  }, [
+    editingNoteId,
+    note.items.length,
+    note.client.name,
+    note.client.docNumber,
+    note.client.phone,
+    note.notes,
+  ]);
+
+  const needsNewNoteConfirmation = hasUnsavedChanges || hasDraftInput;
+
+  useEffect(() => {
+    if (!needsNewNoteConfirmation && confirmingNewNote) {
+      setConfirmingNewNote(false);
+    }
+  }, [needsNewNoteConfirmation, confirmingNewNote]);
+
   const docNumber = formatCorrelative(note.series, note.correlative);
 
-  const buildProfilePayload = useCallback(
-    (overrideCorrelative?: number): SalesNoteProfile => ({
-      companyName: note.company.name.trim() || 'TECRUTA',
-      ruc: note.company.ruc.trim(),
-      addressLine1: note.company.addressLine1.trim(),
-      addressLine2: note.company.addressLine2.trim(),
-      email: note.company.email.trim(),
-      phone: note.company.phone.trim(),
-      defaultSeller: note.seller.trim(),
-      series: note.series.trim().toUpperCase() || 'NV01',
-      correlative: Math.max(1, Math.floor(overrideCorrelative ?? note.correlative)),
-    }),
-    [note.company, note.seller, note.series, note.correlative]
+  /**
+   * Builds the persisted correlative profile from current shared settings (NOT from a historical note's company),
+   * guaranteeing that saving an edited historical note never overwrites global company config.
+   */
+  const buildCorrelativeProfilePayload = useCallback(
+    (overrideCorrelative: number, overrideSeries?: string): SalesNoteProfile => {
+      const currentDefaults = resolveSalesNoteDefaults(data.settings);
+      return {
+        companyName: currentDefaults.company.name.trim() || 'TECRUTA',
+        ruc: currentDefaults.company.ruc.trim(),
+        addressLine1: currentDefaults.company.addressLine1.trim(),
+        addressLine2: currentDefaults.company.addressLine2.trim(),
+        email: currentDefaults.company.email.trim(),
+        phone: currentDefaults.company.phone.trim(),
+        defaultSeller: currentDefaults.defaultSeller.trim(),
+        series: (overrideSeries ?? currentDefaults.series).trim().toUpperCase() || 'NV01',
+        correlative: Math.max(1, Math.floor(overrideCorrelative)),
+      };
+    },
+    [data.settings]
   );
 
   function handleAddCatalogProduct(product: Product) {
@@ -494,9 +623,6 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     const nextQty = (addedQtyByProductId.get(product.id) || 0) + 1;
     const availableStock = Math.max(0, Number(product.stock) || 0);
     const exceedsStock = nextQty > availableStock;
-    const itemUnitPrice = existing
-      ? existing.unitPrice
-      : round2(Math.max(0, Number(product.price) || 0));
 
     setNote((prev) => {
       const existingIndex = prev.items.findIndex((item) => item.productId === product.id);
@@ -511,22 +637,19 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       return applyPaymentStatusTransition({ ...prev, items: nextItems });
     });
 
-    setLastAdded({
-      itemId: targetItemId,
-      sku: (product.sku || '').toUpperCase() || 'SKU',
-      name: product.name,
-      quantity: nextQty,
-      unitPrice: itemUnitPrice,
-      exceedsStock,
-      availableStock,
-    });
-    setHighlightedItemId(targetItemId);
+    const skuLabel = (product.sku || '').toUpperCase() || 'SKU';
+    if (exceedsStock) {
+      onNotify(
+        `Aviso de stock: ${skuLabel} · ${product.name} (×${nextQty} — disponible: ${availableStock})`,
+        'error'
+      );
+    } else {
+      onNotify(`Agregado: ${skuLabel} · ${product.name} (×${nextQty})`, 'success');
+    }
 
+    setHighlightedItemId(targetItemId);
     if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
     highlightTimerRef.current = setTimeout(() => setHighlightedItemId(null), 1800);
-
-    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    noticeTimerRef.current = setTimeout(() => setLastAdded(null), exceedsStock ? 6000 : 4000);
 
     setQuery('');
     setDropdownOpen(false);
@@ -770,11 +893,15 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         savedEntry.data.series,
         savedEntry.data.correlative + 1
       );
-      const updatedProfile = buildProfilePayload(nextAvailableCorr);
+      const updatedProfile = buildCorrelativeProfilePayload(
+        nextAvailableCorr,
+        isUpdate ? undefined : savedEntry.data.series
+      );
       lastSyncedSharedCompanyRef.current = JSON.stringify({
         profile: updatedProfile,
         whatsapps: data.settings.whatsapps || [],
         website: data.settings.pdfDesign?.coverWebsite || '',
+        logo: data.settings.logo || '',
       });
       onSaveProfile(updatedProfile);
 
@@ -810,7 +937,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setEditingNoteId(entry.id);
     setLastSavedSnapshot(JSON.stringify(cloned));
     setExpandedItemIds({});
-    setLastAdded(null);
+    setConfirmingNewNote(false);
     setHighlightedItemId(null);
     setQuery('');
     setDropdownOpen(false);
@@ -824,12 +951,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
 
   function handleDuplicateSavedNote(entry: SavedSaleNote) {
     const { issueDateTime, dueDate } = getLimaDateAndTime();
+    const resolved = resolveSalesNoteDefaults(data.settings);
     const nextCorrelative = getNextCorrelativeForSeries(
       savedNotes,
       entry.data.series,
       1
     );
     const cloned = structuredClone(entry.data);
+    cloned.company = resolved.company;
     cloned.correlative = nextCorrelative;
     cloned.issueDateTime = issueDateTime;
     cloned.dueDate = dueDate;
@@ -841,7 +970,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setEditingNoteId(null);
     setLastSavedSnapshot('');
     setExpandedItemIds({});
-    setLastAdded(null);
+    setConfirmingNewNote(false);
     setHighlightedItemId(null);
     setActiveSubTab('editor');
     setMobileView('editor');
@@ -948,16 +1077,17 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setActiveSubTab('editor');
   }
 
-  function handleNewNote() {
+  function executeNewNote() {
     const { issueDateTime, dueDate } = getLimaDateAndTime();
     const resolved = resolveSalesNoteDefaults(data.settings);
     const activeSeries = note.series || resolved.series;
     const nextCorrelative = getNextCorrelativeForSeries(savedNotes, activeSeries, 1);
-    const nextProfile = buildProfilePayload(nextCorrelative);
+    const nextProfile = buildCorrelativeProfilePayload(nextCorrelative, activeSeries);
     lastSyncedSharedCompanyRef.current = JSON.stringify({
       profile: nextProfile,
       whatsapps: data.settings.whatsapps || [],
       website: data.settings.pdfDesign?.coverWebsite || '',
+      logo: data.settings.logo || '',
     });
     onSaveProfile(nextProfile);
 
@@ -969,7 +1099,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       client: createDefaultClient(),
       issueDateTime,
       dueDate,
-      seller: prev.seller || resolved.defaultSeller,
+      seller: resolved.defaultSeller || prev.seller,
       items: [],
       paymentCondition: 'Contado',
       payments: [{ id: nextRowId('pay'), method: 'Yape', amount: 0 }],
@@ -981,13 +1111,21 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setEditingNoteId(null);
     setLastSavedSnapshot('');
     setExpandedItemIds({});
-    setLastAdded(null);
+    setConfirmingNewNote(false);
     setHighlightedItemId(null);
     setQuery('');
     setDropdownOpen(false);
     setActiveSubTab('editor');
     setMobileView('editor');
     onNotify(`Nueva nota lista: ${formatCorrelative(activeSeries, nextCorrelative)}`, 'success');
+  }
+
+  function handleRequestNewNote() {
+    if (needsNewNoteConfirmation) {
+      setConfirmingNewNote(true);
+      return;
+    }
+    executeNewNote();
   }
 
   function handleExportSavedNotes(format: 'json' | 'csv') {
@@ -1128,54 +1266,87 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const activePaymentMethod = effectivePayments[effectivePayments.length - 1]?.method || 'Yape';
 
   return (
-    <div className="space-y-5">
-      {/* Top Executive Toolbar (Hidden when printing) */}
-      <section className="no-print space-y-3.5 pb-4 border-b border-slate-200/80">
+    <div className="bg-[#F5F5F5] text-[#111111] -mx-4 sm:-mx-6 px-4 sm:px-6 py-5 rounded-2xl border border-[#E5E5E5] space-y-5 print:bg-white print:border-0 print:p-0 print:m-0">
+      {/* Top Executive Monochrome Toolbar (Hidden when printing) */}
+      <section className="no-print space-y-4 pb-4 border-b border-[#E5E5E5]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-2xl font-display font-bold tracking-tight text-slate-950">
+            <h1 className="text-2xl font-display font-bold tracking-tight text-[#111111]">
               Nota de Venta
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 mt-1">
-              <span className="font-mono tabular-nums font-semibold text-slate-800">{docNumber}</span>
-              <span aria-hidden="true" className="text-slate-300">·</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#404040] mt-1">
+              <span className="font-mono tabular-nums font-bold text-[#111111]">{docNumber}</span>
+              <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
               <span className="font-mono tabular-nums">
                 {totals.totalUnits} {totals.totalUnits === 1 ? 'ud.' : 'uds.'}
               </span>
-              <span aria-hidden="true" className="text-slate-300">·</span>
-              <span className="font-mono tabular-nums font-semibold text-slate-900">
+              <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+              <span className="font-mono tabular-nums font-bold text-[#111111]">
                 S/ {formatAmount(totals.grandTotal)}
               </span>
-              <span aria-hidden="true" className="text-slate-300">·</span>
-              <span
-                className={
-                  editingNoteId && !hasUnsavedChanges
-                    ? 'font-medium text-emerald-700'
-                    : hasUnsavedChanges
-                      ? 'font-medium text-amber-700'
-                      : 'text-slate-500'
-                }
-              >
-                {editingNoteId
-                  ? hasUnsavedChanges
-                    ? 'Cambios sin guardar'
-                    : 'Guardada'
-                  : note.items.length > 0
-                    ? 'Borrador sin guardar'
-                    : 'Lista para emitir'}
+              <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#404040]">
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    editingNoteId && !hasUnsavedChanges
+                      ? 'bg-[#111111]'
+                      : hasUnsavedChanges
+                        ? 'border border-[#111111] bg-white'
+                        : 'bg-[#404040]/40'
+                  }`}
+                />
+                <span>
+                  {editingNoteId
+                    ? hasUnsavedChanges
+                      ? 'Cambios sin guardar'
+                      : 'Guardada'
+                    : note.items.length > 0
+                      ? 'Borrador sin guardar'
+                      : 'Lista para emitir'}
+                </span>
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleNewNote}
-              className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap shrink-0"
-            >
-              <FilePlus2 className="w-3.5 h-3.5 text-slate-500" />
-              <span>Nueva Nota</span>
-            </button>
+            {confirmingNewNote ? (
+              <div
+                role="alertdialog"
+                aria-label="Confirmar nueva nota"
+                data-testid="new-note-confirm-bar"
+                className="inline-flex flex-wrap items-center gap-2 min-h-9 px-3 py-1 bg-white border border-[#111111] rounded-lg text-xs"
+              >
+                <span className="font-semibold text-[#111111] whitespace-nowrap">
+                  ¿Limpiar nota actual?
+                </span>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={executeNewNote}
+                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#111111] hover:bg-[#404040] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Sí, nueva nota
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingNewNote(false)}
+                    className="h-7 px-2.5 text-[11px] font-semibold text-[#404040] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111] rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRequestNewNote}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <FilePlus2 className="w-3.5 h-3.5 text-[#404040]" />
+                <span>Nueva Nota</span>
+              </button>
+            )}
 
             {activeSubTab === 'editor' && (
               <>
@@ -1183,9 +1354,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   type="button"
                   onClick={() => void persistCurrentNoteToServer()}
                   disabled={savingNote}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-800 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Save className="w-3.5 h-3.5 text-emerald-600" />
+                  <Save className="w-3.5 h-3.5 text-[#111111]" />
                   <span>
                     {savingNote
                       ? 'Guardando…'
@@ -1198,9 +1369,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 <button
                   type="button"
                   onClick={() => void handlePrint()}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200/90 hover:border-slate-300 hover:bg-slate-50 rounded-xl transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] hover:border-[#111111] rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  <Printer className="w-3.5 h-3.5 text-slate-500" />
+                  <Printer className="w-3.5 h-3.5 text-[#404040]" />
                   <span>Imprimir</span>
                 </button>
 
@@ -1208,7 +1379,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   type="button"
                   onClick={handleDownloadPdf}
                   disabled={exportingPdf}
-                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] disabled:opacity-60 rounded-xl shadow-xs transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 h-9 px-4 text-xs font-semibold text-white bg-[#111111] hover:bg-[#404040] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>{exportingPdf ? 'Generando PDF…' : 'Descargar PDF'}</span>
@@ -1224,23 +1395,19 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           aria-label="Vistas de Nota de Venta"
           className="flex flex-wrap items-center justify-between gap-2.5"
         >
-          <div className="w-full sm:w-auto inline-flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60">
+          <div className="w-full sm:w-auto inline-flex items-center gap-1 p-1 bg-white rounded-lg border border-[#E5E5E5]">
             <button
               type="button"
               role="tab"
               aria-selected={activeSubTab === 'editor'}
               onClick={() => setActiveSubTab('editor')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap min-w-0 ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-w-0 ${
                 activeSubTab === 'editor'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#111111] text-white'
+                  : 'text-[#404040] hover:text-[#111111] hover:bg-[#F5F5F5]'
               }`}
             >
-              <Pencil
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  activeSubTab === 'editor' ? 'text-[#0752CE]' : 'text-slate-400'
-                }`}
-              />
+              <Pencil className="w-3.5 h-3.5 shrink-0" />
               {editingNoteId ? (
                 <>
                   <span className="sm:hidden">Editando nota</span>
@@ -1256,21 +1423,17 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               role="tab"
               aria-selected={activeSubTab === 'saved'}
               onClick={() => setActiveSubTab('saved')}
-              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+              className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 activeSubTab === 'saved'
-                  ? 'bg-white text-slate-950 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-[#111111] text-white'
+                  : 'text-[#404040] hover:text-[#111111] hover:bg-[#F5F5F5]'
               }`}
             >
-              <Archive
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  activeSubTab === 'saved' ? 'text-[#0752CE]' : 'text-slate-400'
-                }`}
-              />
+              <Archive className="w-3.5 h-3.5 shrink-0" />
               <span>Notas Guardadas</span>
               <span
                 className={`ml-0.5 text-[11px] font-mono tabular-nums font-semibold ${
-                  activeSubTab === 'saved' ? 'text-[#0752CE]' : 'text-slate-400'
+                  activeSubTab === 'saved' ? 'text-white/80' : 'text-[#404040]'
                 }`}
               >
                 {savedNotes.length}
@@ -1279,14 +1442,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           </div>
 
           {activeSubTab === 'editor' && (
-            <div className="xl:hidden w-full sm:w-auto flex items-center gap-1 p-1 bg-slate-100/90 rounded-xl border border-slate-200/60">
+            <div className="xl:hidden w-full sm:w-auto flex items-center gap-1 p-1 bg-white rounded-lg border border-[#E5E5E5]">
               <button
                 type="button"
                 onClick={() => setMobileView('editor')}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                   mobileView === 'editor'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#404040] hover:text-[#111111]'
                 }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -1295,10 +1458,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               <button
                 type="button"
                 onClick={() => setMobileView('preview')}
-                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-lg transition-all whitespace-nowrap ${
+                className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                   mobileView === 'preview'
-                    ? 'bg-white text-slate-950 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#111111] text-white'
+                    : 'text-[#404040] hover:text-[#111111]'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />
@@ -1313,17 +1476,18 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       {activeSubTab === 'editor' && editingNoteId && (
         <div
           role="status"
-          className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-slate-800"
+          className="no-print flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-white border border-[#111111]/25 border-l-2 border-l-[#111111] rounded-lg text-xs text-[#111111]"
         >
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span className="font-bold text-[#0752CE]">Editando nota almacenada:</span>
-            <span className="font-mono tabular-nums font-extrabold text-slate-950">
-              {docNumber}
+            <span className="font-bold uppercase tracking-wider text-[10px] text-[#404040]">
+              Nota histórica en edición
             </span>
+            <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+            <span className="font-mono tabular-nums font-bold text-[#111111]">{docNumber}</span>
             {note.client.name.trim() && (
               <>
-                <span aria-hidden="true">·</span>
-                <span className="font-semibold text-slate-700">{note.client.name.trim()}</span>
+                <span aria-hidden="true" className="text-[#E5E5E5]">·</span>
+                <span className="font-medium text-[#404040]">{note.client.name.trim()}</span>
               </>
             )}
           </div>
@@ -1331,14 +1495,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             <button
               type="button"
               onClick={() => setActiveSubTab('saved')}
-              className="text-xs font-bold text-slate-700 hover:text-slate-950 underline underline-offset-2 whitespace-nowrap"
+              className="text-xs font-semibold text-[#404040] hover:text-[#111111] underline underline-offset-2 whitespace-nowrap"
             >
               Ver historial
             </button>
             <button
               type="button"
-              onClick={handleNewNote}
-              className="px-2.5 py-1 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-md whitespace-nowrap"
+              onClick={handleRequestNewNote}
+              className="px-2.5 py-1 text-xs font-semibold text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] rounded-md whitespace-nowrap transition-colors"
             >
               Crear nueva
             </button>
@@ -1360,43 +1524,46 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           onQuickStatusChange={handleQuickStatusChange}
           onDownloadNotePdf={handleDownloadSavedNotePdf}
           onPrintNote={handlePrintSavedNote}
-          onCreateNewNote={handleNewNote}
+          onCreateNewNote={handleRequestNewNote}
           onExportBackup={handleExportSavedNotes}
           onImportBackupFile={handleImportSavedNotesFile}
         />
       ) : (
-        /* Main Split Workspace: Left Fast Editor (6 cols) + Right Live A4 Preview (6 cols) */
+        /* Main Split Workspace: Left Minimalist Editor (6 cols) + Right True-Scale A4 Preview (6 cols) */
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN: Fast POS-grade Editor */}
+          {/* LEFT COLUMN: Structured Monochrome Editor */}
           <div
             className={`no-print xl:col-span-6 space-y-4 ${
               mobileView === 'preview' ? 'hidden xl:block' : 'block'
             }`}
           >
-            {/* 1. Fast Product Picker by SKU or Name */}
-            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    1
+            {/* 1. PRODUCTOS */}
+            <section className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5]">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-md bg-[#111111] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    01
                   </span>
-                  <h2 className="text-[13.5px] font-semibold text-slate-900">
-                    Productos (SKU o nombre)
-                  </h2>
+                  <div>
+                    <h2 className="text-sm font-bold text-[#111111] leading-tight">Productos</h2>
+                    <p className="text-[11px] text-[#404040]">
+                      Busca por SKU, nombre o marca y ajusta cantidades o descuentos
+                    </p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={handleAddDeliveryItem}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-slate-950 transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#404040] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111] rounded-lg transition-colors whitespace-nowrap"
                   >
-                    <Truck className="w-3.5 h-3.5 text-slate-400" />
+                    <Truck className="w-3.5 h-3.5" />
                     <span>+ Delivery</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0752CE] hover:text-[#0645B0] transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#111111] bg-white border border-[#111111]/30 hover:border-[#111111] hover:bg-[#F5F5F5] rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Ítem manual</span>
@@ -1404,11 +1571,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 </div>
               </div>
 
+              {/* Search Combobox */}
               <div ref={searchContainerRef} className="relative">
                 <div className="relative">
                   <Search
                     aria-hidden="true"
-                    className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    className="w-4 h-4 text-[#404040] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
                   />
                   <input
                     ref={searchInputRef}
@@ -1427,12 +1595,12 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                     onKeyDown={handleSearchKeyDown}
                     placeholder={
                       note.items.length > 0
-                        ? 'Buscar otro producto por SKU o nombre… (atajo: /)'
-                        : 'Escribe código SKU (ej. CM496, BV24) o nombre del producto…'
+                        ? 'Buscar otro producto por SKU, marca o nombre… (atajo: /)'
+                        : 'Buscar por código SKU (ej. CM496, BV24) o nombre del producto…'
                     }
-                    className="w-full pl-10 pr-10 py-2.5 text-sm bg-slate-50/70 border border-slate-200/90 rounded-xl text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
+                    className="w-full h-10 pl-10 pr-10 text-xs sm:text-[13px] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg text-[#111111] placeholder:text-[#404040]/55 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
                   />
-                  {(dropdownOpen || query) ? (
+                  {dropdownOpen || query ? (
                     <button
                       type="button"
                       aria-label="Cerrar lista de productos"
@@ -1441,14 +1609,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                         setDropdownOpen(false);
                         searchInputRef.current?.blur();
                       }}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 rounded-md transition-colors"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#404040] hover:text-[#111111] rounded-md transition-colors"
                     >
                       <X className="w-4 h-4" />
                     </button>
                   ) : (
                     <kbd
                       aria-hidden="true"
-                      className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-400 bg-white border border-slate-200 rounded"
+                      className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[#404040] bg-white border border-[#E5E5E5] rounded"
                     >
                       /
                     </kbd>
@@ -1460,10 +1628,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                     id="sales-note-product-results"
                     role="listbox"
                     aria-label="Resultados de productos"
-                    className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-lg max-h-80 overflow-y-auto divide-y divide-slate-100"
+                    className="absolute left-0 right-0 top-full mt-1.5 z-30 bg-white border border-[#111111]/20 rounded-xl shadow-[0_12px_32px_rgba(17,17,17,0.12)] max-h-80 overflow-y-auto divide-y divide-[#E5E5E5]"
                   >
                     {searchResults.length === 0 ? (
-                      <div className="px-4 py-5 text-center text-xs text-slate-500">
+                      <div className="px-4 py-6 text-center text-xs text-[#404040]">
                         No se encontraron productos para &ldquo;{query}&rdquo;.
                       </div>
                     ) : (
@@ -1479,50 +1647,49 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             aria-selected={active}
                             onMouseEnter={() => setHighlightedIndex(idx)}
                             onClick={() => handleAddCatalogProduct(product)}
-                            className={`w-full text-left px-3 py-2.5 flex items-center gap-3 transition-colors ${
-                              active ? 'bg-blue-50/80' : 'hover:bg-slate-50'
+                            className={`w-full text-left px-3.5 py-2.5 flex items-center gap-3 transition-colors ${
+                              active ? 'bg-[#F5F5F5]' : 'bg-white hover:bg-[#F5F5F5]/70'
                             }`}
                           >
-                            <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
+                            <div className="w-10 h-10 rounded-lg bg-[#F5F5F5] border border-[#E5E5E5] overflow-hidden shrink-0 flex items-center justify-center">
                               <ProductThumb src={imageSource(product)} />
                             </div>
 
                             <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
-                                <span className="font-mono font-bold text-[#0752CE]">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#404040]">
+                                <span className="font-mono font-bold text-[#111111]">
                                   {product.sku || 'SIN-SKU'}
                                 </span>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-semibold text-slate-700">{brandName}</span>
-                                <span aria-hidden="true">·</span>
-                                <span
-                                  className={
-                                    product.stock > 0
-                                      ? 'font-mono tabular-nums text-emerald-700'
-                                      : 'font-mono tabular-nums text-amber-700'
-                                  }
-                                >
-                                  {product.stock > 0 ? `Stock ${product.stock}` : 'Agotado'}
+                                <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                                <span className="font-medium uppercase">{brandName}</span>
+                                <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      product.stock > 0
+                                        ? 'bg-[#111111]'
+                                        : 'border border-[#404040] bg-white'
+                                    }`}
+                                  />
+                                  <span>{product.stock > 0 ? `Stock ${product.stock}` : 'Agotado'}</span>
                                 </span>
                                 {existingQty > 0 && (
-                                  <>
-                                    <span aria-hidden="true">·</span>
-                                    <span className="font-bold text-emerald-700">
-                                      En nota ×{existingQty}
-                                    </span>
-                                  </>
+                                  <span className="px-1.5 py-0.5 rounded bg-[#111111] text-white text-[10px] font-mono font-semibold">
+                                    En nota ×{existingQty}
+                                  </span>
                                 )}
                               </div>
-                              <p className="text-xs font-semibold text-slate-900 truncate mt-0.5">
+                              <p className="text-xs font-semibold text-[#111111] truncate mt-0.5">
                                 {product.name}
                               </p>
                             </div>
 
-                            <div className="shrink-0 text-right">
-                              <p className="text-xs font-mono tabular-nums font-bold text-slate-950">
+                            <div className="shrink-0 text-right pl-2">
+                              <p className="text-xs font-mono tabular-nums font-bold text-[#111111]">
                                 {money(product.price)}
                               </p>
-                              <span className="text-[11px] font-semibold text-[#0752CE]">
+                              <span className="text-[11px] font-semibold text-[#404040]">
                                 {existingQty > 0 ? '+1 más' : '+ Agregar'}
                               </span>
                             </div>
@@ -1534,389 +1701,379 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 )}
               </div>
 
-              {/* Instant Confirmation / Stock Warning Strip */}
-              {lastAdded && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className={`flex items-center justify-between gap-3 px-3.5 py-2 rounded-lg border text-xs ${
-                    lastAdded.exceedsStock
-                      ? 'bg-amber-50 border-amber-300 text-amber-950'
-                      : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    {lastAdded.exceedsStock ? (
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    ) : (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    )}
-                    <p className="truncate">
-                      <span className="font-bold">
-                        {lastAdded.exceedsStock ? 'Aviso de stock:' : 'Agregado:'}
-                      </span>{' '}
-                      <span className="font-mono font-semibold">{lastAdded.sku}</span> ·{' '}
-                      <span>{lastAdded.name}</span>{' '}
-                      <span className="font-mono tabular-nums font-bold">
-                        (×{lastAdded.quantity})
-                      </span>
-                    </p>
-                  </div>
-                  <span
-                    className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                      lastAdded.exceedsStock ? 'text-amber-800' : 'text-emerald-700'
-                    }`}
-                  >
-                    {lastAdded.exceedsStock
-                      ? `Stock disponible: ${lastAdded.availableStock ?? 0}`
-                      : 'Listo para otro'}
-                  </span>
-                </div>
-              )}
-
-              {/* Added Items List */}
+              {/* Organized Products Table/List */}
               {note.items.length === 0 ? (
-                <div className="border border-dashed border-slate-200 rounded-lg py-7 px-4 text-center space-y-1.5 bg-slate-50/60">
-                  <p className="text-xs font-semibold text-slate-700">
-                    Busca un producto arriba para comenzar
+                <div className="border border-[#E5E5E5] rounded-lg py-8 px-4 text-center space-y-1.5 bg-[#F5F5F5]/60">
+                  <p className="text-xs font-semibold text-[#111111]">
+                    Sin productos agregados todavía
                   </p>
-                  <p className="text-xs text-slate-500">
-                    El precio se jala del catálogo y puedes editar cantidad, precio unitario o
-                    descuento al instante.
+                  <p className="text-xs text-[#404040] max-w-sm mx-auto">
+                    Usa el buscador superior para añadir productos del catálogo o agrega un ítem manual.
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-slate-200 border-t border-b border-slate-200">
-                  {note.items.map((item) => {
-                    const computed = computeItemTotals(item);
-                    const isExpanded = Boolean(expandedItemIds[item.id]);
-                    const isJustAdded = highlightedItemId === item.id;
-                    const priceWasEdited =
-                      item.catalogPrice > 0 && round2(item.unitPrice) !== round2(item.catalogPrice);
-                    const catalogProduct = item.productId
-                      ? productById.get(item.productId)
-                      : undefined;
-                    const totalQtyForProduct = item.productId
-                      ? addedQtyByProductId.get(item.productId) || item.quantity
-                      : item.quantity;
-                    const availableStock = catalogProduct
-                      ? Math.max(0, Number(catalogProduct.stock) || 0)
-                      : null;
-                    const exceedsStock =
-                      availableStock !== null && totalQtyForProduct > availableStock;
+                <div className="border border-[#E5E5E5] rounded-lg overflow-hidden">
+                  {/* Table Column Header Strip */}
+                  <div className="hidden sm:grid sm:grid-cols-12 gap-2 px-3.5 py-2 bg-[#F5F5F5] border-b border-[#E5E5E5] text-[10px] font-bold uppercase tracking-[0.06em] text-[#404040]">
+                    <span className="col-span-3">Cant.</span>
+                    <span className="col-span-3 text-right">P. Unit (S/)</span>
+                    <span className="col-span-3 text-right">Descuento</span>
+                    <span className="col-span-3 text-right">Importe</span>
+                  </div>
 
-                    return (
-                      <div
-                        key={item.id}
-                        className={`py-3 space-y-2.5 transition-colors duration-200 ${
-                          isJustAdded
-                            ? 'bg-blue-50/70 -mx-2.5 px-2.5 rounded-lg ring-1 ring-[#0752CE]/30'
-                            : ''
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500">
-                              <span className="font-mono font-bold text-slate-700">
-                                {item.sku || 'MANUAL'}
-                              </span>
-                              <span aria-hidden="true">·</span>
-                              <span>{item.brand || 'TECRUTA'}</span>
-                              {availableStock !== null && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span
-                                    className={`font-mono tabular-nums font-semibold ${
-                                      exceedsStock ? 'text-amber-700' : 'text-slate-500'
-                                    }`}
-                                  >
-                                    Stock: {availableStock}
+                  <div className="divide-y divide-[#E5E5E5] bg-white">
+                    {note.items.map((item) => {
+                      const computed = computeItemTotals(item);
+                      const isExpanded = Boolean(expandedItemIds[item.id]);
+                      const isJustAdded = highlightedItemId === item.id;
+                      const priceWasEdited =
+                        item.catalogPrice > 0 && round2(item.unitPrice) !== round2(item.catalogPrice);
+                      const catalogProduct = item.productId
+                        ? productById.get(item.productId)
+                        : undefined;
+                      const totalQtyForProduct = item.productId
+                        ? addedQtyByProductId.get(item.productId) || item.quantity
+                        : item.quantity;
+                      const availableStock = catalogProduct
+                        ? Math.max(0, Number(catalogProduct.stock) || 0)
+                        : null;
+                      const exceedsStock =
+                        availableStock !== null && totalQtyForProduct > availableStock;
+
+                      return (
+                        <div
+                          key={item.id}
+                          className={`px-3.5 py-3 space-y-2.5 transition-colors duration-200 ${
+                            isJustAdded ? 'bg-[#F5F5F5]' : 'bg-white'
+                          }`}
+                        >
+                          {/* Top Row: SKU / Brand / Stock + Full Non-overlapping Description + Actions */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#404040]">
+                                <span className="font-mono font-bold text-[#111111]">
+                                  {item.sku || 'MANUAL'}
+                                </span>
+                                <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                                <span className="uppercase">{item.brand || 'TECRUTA'}</span>
+                                <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                                <span className="font-mono uppercase text-[10px]">
+                                  {item.unit || 'NIU'}
+                                </span>
+                                {availableStock !== null && (
+                                  <>
+                                    <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                                    <span
+                                      className={`font-mono tabular-nums ${
+                                        exceedsStock ? 'font-bold text-[#111111]' : 'text-[#404040]'
+                                      }`}
+                                    >
+                                      Stock: {availableStock}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <p className="text-xs font-semibold text-[#111111] leading-snug mt-0.5 break-words">
+                                {item.description || 'Producto sin descripción'}
+                              </p>
+                              {exceedsStock && (
+                                <div
+                                  role="alert"
+                                  data-testid={`stock-warning-${item.id}`}
+                                  className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded bg-[#F5F5F5] border border-[#111111]/40 text-[11px] font-semibold text-[#111111]"
+                                >
+                                  <AlertTriangle className="w-3.5 h-3.5 text-[#111111] shrink-0" />
+                                  <span>
+                                    {availableStock === 0
+                                      ? `Sin stock disponible en catálogo (en nota: ${totalQtyForProduct})`
+                                      : `Supera stock disponible (stock: ${availableStock} · en nota: ${totalQtyForProduct})`}
                                   </span>
-                                </>
+                                </div>
                               )}
                             </div>
-                            <p className="text-xs font-bold text-slate-900 leading-snug mt-0.5">
-                              {item.description || 'Producto sin descripción'}
-                            </p>
-                            {exceedsStock && (
-                              <div
-                                role="alert"
-                                data-testid={`stock-warning-${item.id}`}
-                                className="mt-1.5 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-amber-50 border border-amber-300 text-[11px] font-semibold text-amber-900"
-                              >
-                                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                <span>
-                                  {availableStock === 0
-                                    ? `Sin stock disponible en catálogo (en nota: ${totalQtyForProduct})`
-                                    : `Supera stock disponible (stock: ${availableStock} · en nota: ${totalQtyForProduct})`}
-                                </span>
-                              </div>
-                            )}
-                          </div>
 
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setExpandedItemIds((prev) => ({
-                                  ...prev,
-                                  [item.id]: !prev[item.id],
-                                }))
-                              }
-                              aria-expanded={isExpanded}
-                              aria-label={`Editar detalles de ${item.description || 'producto'}`}
-                              title="Editar código, descripción, unidad, modelo o marca"
-                              className={`p-1.5 rounded-md transition-colors ${
-                                isExpanded
-                                  ? 'bg-slate-900 text-white'
-                                  : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-                              }`}
-                            >
-                              <SlidersHorizontal className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItem(item.id)}
-                              aria-label={`Quitar ${item.description || 'producto'}`}
-                              className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Bug-free Numeric Controls Row */}
-                        <div className="grid grid-cols-12 gap-2 items-end">
-                          {/* Quantity */}
-                          <div className="col-span-4 sm:col-span-3 space-y-1">
-                            <span className="block text-[11px] font-semibold text-slate-500">
-                              Cant.
-                            </span>
-                            <div className="flex items-center border border-slate-200 rounded-lg bg-slate-50 overflow-hidden">
+                            <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                aria-label={`Disminuir cantidad de ${item.description || 'producto'}`}
                                 onClick={() =>
-                                  handleUpdateItem(item.id, {
-                                    quantity: Math.max(1, item.quantity - 1),
-                                  })
+                                  setExpandedItemIds((prev) => ({
+                                    ...prev,
+                                    [item.id]: !prev[item.id],
+                                  }))
                                 }
-                                className="px-2 py-1.5 text-slate-600 hover:bg-slate-200 transition-colors"
+                                aria-expanded={isExpanded}
+                                aria-label={`Editar detalles de ${item.description || 'producto'}`}
+                                title="Editar código, descripción, unidad, modelo o marca"
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  isExpanded
+                                    ? 'bg-[#111111] text-white border-[#111111]'
+                                    : 'bg-[#F5F5F5] text-[#404040] border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111] hover:bg-white'
+                                }`}
                               >
-                                <Minus className="w-3 h-3" />
+                                <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                                <span>Detalles</span>
                               </button>
-                              <SmartNumberInput
-                                value={item.quantity}
-                                min={1}
-                                max={100_000}
-                                integer
-                                ariaLabel={`Cantidad de ${item.description || 'producto'}`}
-                                onValueChange={(next) =>
-                                  handleUpdateItem(item.id, { quantity: next })
-                                }
-                                className="w-full min-w-0 text-center text-xs font-mono tabular-nums font-bold bg-transparent py-1.5 focus:outline-none focus:bg-white"
-                              />
                               <button
                                 type="button"
-                                aria-label={`Aumentar cantidad de ${item.description || 'producto'}`}
-                                onClick={() =>
-                                  handleUpdateItem(item.id, { quantity: item.quantity + 1 })
-                                }
-                                className="px-2 py-1.5 text-slate-600 hover:bg-slate-200 transition-colors"
+                                onClick={() => handleRemoveItem(item.id)}
+                                aria-label={`Quitar ${item.description || 'producto'}`}
+                                className="p-1.5 text-[#404040] hover:text-[#111111] hover:bg-[#F5F5F5] rounded-md transition-colors"
                               >
-                                <Plus className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
 
-                          {/* Unit Price */}
-                          <div className="col-span-4 sm:col-span-3 space-y-1">
-                            <div className="flex items-center justify-between gap-1">
+                          {/* Aligned Numeric Controls Grid */}
+                          <div className="grid grid-cols-12 gap-2.5 items-end">
+                            {/* Quantity */}
+                            <div className="col-span-4 sm:col-span-3 space-y-1">
+                              <span className="sm:hidden block text-[10px] font-bold uppercase text-[#404040]">
+                                Cant.
+                              </span>
+                              <div className="flex items-center h-8 border border-[#E5E5E5] rounded-lg bg-[#F5F5F5] overflow-hidden focus-within:border-[#111111] focus-within:bg-white transition-colors">
+                                <button
+                                  type="button"
+                                  aria-label={`Disminuir cantidad de ${item.description || 'producto'}`}
+                                  onClick={() =>
+                                    handleUpdateItem(item.id, {
+                                      quantity: Math.max(1, item.quantity - 1),
+                                    })
+                                  }
+                                  className="px-2 h-full text-[#404040] hover:bg-[#E5E5E5]/70 hover:text-[#111111] transition-colors"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <SmartNumberInput
+                                  value={item.quantity}
+                                  min={1}
+                                  max={100_000}
+                                  integer
+                                  ariaLabel={`Cantidad de ${item.description || 'producto'}`}
+                                  onValueChange={(next) =>
+                                    handleUpdateItem(item.id, { quantity: next })
+                                  }
+                                  className="w-full min-w-0 h-full text-center text-xs font-mono tabular-nums font-bold text-[#111111] bg-transparent focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  aria-label={`Aumentar cantidad de ${item.description || 'producto'}`}
+                                  onClick={() =>
+                                    handleUpdateItem(item.id, { quantity: item.quantity + 1 })
+                                  }
+                                  className="px-2 h-full text-[#404040] hover:bg-[#E5E5E5]/70 hover:text-[#111111] transition-colors"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Unit Price */}
+                            <div className="col-span-4 sm:col-span-3 space-y-1">
+                              <div className="flex items-center justify-between gap-1">
+                                <label
+                                  htmlFor={`price-${item.id}`}
+                                  className="sm:hidden text-[10px] font-bold uppercase text-[#404040]"
+                                >
+                                  P. Unit
+                                </label>
+                                {priceWasEdited && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateItem(item.id, { unitPrice: item.catalogPrice })
+                                    }
+                                    title={`Restaurar precio catálogo S/ ${formatAmount(item.catalogPrice)}`}
+                                    aria-label={`Restaurar precio catálogo de ${item.description || 'producto'}`}
+                                    className="ml-auto text-[10px] font-mono font-semibold text-[#404040] hover:text-[#111111] underline inline-flex items-center gap-0.5"
+                                  >
+                                    <RotateCcw className="w-2.5 h-2.5" />
+                                    <span>{formatAmount(item.catalogPrice)}</span>
+                                  </button>
+                                )}
+                              </div>
+                              <SmartNumberInput
+                                id={`price-${item.id}`}
+                                value={item.unitPrice}
+                                min={0}
+                                ariaLabel={`Precio unitario de ${item.description || 'producto'}`}
+                                onValueChange={(next) =>
+                                  handleUpdateItem(item.id, { unitPrice: next })
+                                }
+                                className="w-full h-8 px-2.5 text-xs font-mono tabular-nums font-semibold text-right text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                              />
+                            </div>
+
+                            {/* Discount (S/ or %) */}
+                            <div className="col-span-4 sm:col-span-3 space-y-1">
                               <label
-                                htmlFor={`price-${item.id}`}
-                                className="text-[11px] font-semibold text-slate-500"
+                                htmlFor={`dto-${item.id}`}
+                                className="sm:hidden block text-[10px] font-bold uppercase text-[#404040]"
                               >
-                                P. Unit (S/)
+                                Descuento
                               </label>
-                              {priceWasEdited && (
+                              <div className="flex items-stretch h-8 border border-[#E5E5E5] rounded-lg bg-[#F5F5F5] overflow-hidden focus-within:bg-white focus-within:border-[#111111] transition-colors">
+                                <SmartNumberInput
+                                  id={`dto-${item.id}`}
+                                  value={item.discountValue}
+                                  min={0}
+                                  max={item.discountMode === 'percent' ? 100 : computed.gross}
+                                  ariaLabel={`Descuento de ${item.description || 'producto'}`}
+                                  onValueChange={(next) =>
+                                    handleUpdateItem(item.id, { discountValue: next })
+                                  }
+                                  className="w-full min-w-0 px-2 text-xs font-mono tabular-nums text-right text-[#111111] bg-transparent focus:outline-none"
+                                />
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    handleUpdateItem(item.id, { unitPrice: item.catalogPrice })
+                                    handleUpdateItem(item.id, {
+                                      discountMode:
+                                        item.discountMode === 'amount' ? 'percent' : 'amount',
+                                      discountValue: item.discountValue,
+                                    })
                                   }
-                                  title={`Restaurar precio catálogo S/ ${formatAmount(item.catalogPrice)}`}
-                                  aria-label={`Restaurar precio catálogo de ${item.description || 'producto'}`}
-                                  className="text-[10px] font-semibold text-[#0752CE] hover:underline inline-flex items-center gap-0.5"
+                                  aria-label={`Cambiar tipo de descuento de ${item.description || 'producto'} (actualmente ${item.discountMode === 'amount' ? 'Soles' : 'Porcentaje'})`}
+                                  title="Alternar descuento en Soles (S/) o Porcentaje (%)"
+                                  className="px-2 text-[11px] font-mono font-bold bg-white text-[#111111] hover:bg-[#111111] hover:text-white border-l border-[#E5E5E5] transition-colors shrink-0"
                                 >
-                                  <RotateCcw className="w-2.5 h-2.5" />
-                                  <span>{formatAmount(item.catalogPrice)}</span>
+                                  {item.discountMode === 'amount' ? 'S/' : '%'}
                                 </button>
-                              )}
+                              </div>
                             </div>
-                            <SmartNumberInput
-                              id={`price-${item.id}`}
-                              value={item.unitPrice}
-                              min={0}
-                              ariaLabel={`Precio unitario de ${item.description || 'producto'}`}
-                              onValueChange={(next) =>
-                                handleUpdateItem(item.id, { unitPrice: next })
-                              }
-                              className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums font-semibold text-right bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
-                            />
-                          </div>
 
-                          {/* Discount (S/ or %) */}
-                          <div className="col-span-4 sm:col-span-3 space-y-1">
-                            <label
-                              htmlFor={`dto-${item.id}`}
-                              className="block text-[11px] font-semibold text-slate-500"
-                            >
-                              Descuento
-                            </label>
-                            <div className="flex items-stretch border border-slate-200 rounded-lg bg-white overflow-hidden focus-within:ring-2 focus-within:ring-[#0752CE]/30 focus-within:border-[#0752CE]">
-                              <SmartNumberInput
-                                id={`dto-${item.id}`}
-                                value={item.discountValue}
-                                min={0}
-                                max={item.discountMode === 'percent' ? 100 : computed.gross}
-                                ariaLabel={`Descuento de ${item.description || 'producto'}`}
-                                onValueChange={(next) =>
-                                  handleUpdateItem(item.id, { discountValue: next })
-                                }
-                                className="w-full min-w-0 px-2 py-1.5 text-xs font-mono tabular-nums text-right bg-transparent focus:outline-none"
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateItem(item.id, {
-                                    discountMode:
-                                      item.discountMode === 'amount' ? 'percent' : 'amount',
-                                    discountValue: item.discountValue,
-                                  })
-                                }
-                                aria-label={`Cambiar tipo de descuento de ${item.description || 'producto'} (actualmente ${item.discountMode === 'amount' ? 'Soles' : 'Porcentaje'})`}
-                                title="Alternar descuento en Soles (S/) o Porcentaje (%)"
-                                className="px-2 text-[11px] font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border-l border-slate-200 transition-colors shrink-0"
-                              >
-                                {item.discountMode === 'amount' ? 'S/' : '%'}
-                              </button>
+                            {/* Aligned Line Total */}
+                            <div className="col-span-12 sm:col-span-3 flex sm:flex-col items-center sm:items-end justify-between sm:justify-center h-8 pt-1 sm:pt-0">
+                              <span className="text-[10px] font-mono tabular-nums text-[#404040]">
+                                {computed.discountAmount > 0
+                                  ? `Dto. -S/ ${formatAmount(computed.discountAmount)}`
+                                  : 'Importe'}
+                              </span>
+                              <span className="text-xs sm:text-[13px] font-mono tabular-nums font-bold text-[#111111]">
+                                S/ {formatAmount(computed.lineTotal)}
+                              </span>
                             </div>
                           </div>
 
-                          {/* Line Total */}
-                          <div className="col-span-12 sm:col-span-3 flex sm:flex-col items-center sm:items-end justify-between sm:justify-end pt-1 sm:pt-0">
-                            <span className="text-[11px] text-slate-500">
-                              {computed.discountAmount > 0
-                                ? `Dto. -S/ ${formatAmount(computed.discountAmount)}`
-                                : 'Total ítem'}
-                            </span>
-                            <span className="text-sm font-mono tabular-nums font-extrabold text-slate-950">
-                              S/ {formatAmount(computed.lineTotal)}
-                            </span>
-                          </div>
+                          {/* Expandable Full Line Fields */}
+                          {isExpanded && (
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-3 border-t border-[#E5E5E5]">
+                              <label className="sm:col-span-4 space-y-1">
+                                <span className="text-[11px] font-semibold text-[#404040]">
+                                  Código (SKU)
+                                </span>
+                                <input
+                                  type="text"
+                                  value={item.sku}
+                                  onChange={(e) => handleUpdateItem(item.id, { sku: e.target.value })}
+                                  className="w-full h-8 px-2.5 text-xs font-mono text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-md focus:bg-white focus:outline-none focus:border-[#111111]"
+                                />
+                              </label>
+
+                              <label className="sm:col-span-3 space-y-1">
+                                <span className="text-[11px] font-semibold text-[#404040]">
+                                  Unidad
+                                </span>
+                                <select
+                                  value={item.unit}
+                                  onChange={(e) => handleUpdateItem(item.id, { unit: e.target.value })}
+                                  className="w-full h-8 px-2.5 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-md focus:bg-white focus:outline-none focus:border-[#111111]"
+                                >
+                                  {DEFAULT_UNITS.map((u) => (
+                                    <option key={u} value={u}>
+                                      {u}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+
+                              <label className="sm:col-span-5 space-y-1">
+                                <span className="text-[11px] font-semibold text-[#404040]">
+                                  Modelo
+                                </span>
+                                <input
+                                  type="text"
+                                  value={item.model}
+                                  onChange={(e) => handleUpdateItem(item.id, { model: e.target.value })}
+                                  className="w-full h-8 px-2.5 text-xs font-mono text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-md focus:bg-white focus:outline-none focus:border-[#111111]"
+                                />
+                              </label>
+
+                              <label className="sm:col-span-8 space-y-1">
+                                <span className="text-[11px] font-semibold text-[#404040]">
+                                  Descripción en la Nota
+                                </span>
+                                <input
+                                  type="text"
+                                  value={item.description}
+                                  onChange={(e) =>
+                                    handleUpdateItem(item.id, { description: e.target.value })
+                                  }
+                                  className="w-full h-8 px-2.5 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-md focus:bg-white focus:outline-none focus:border-[#111111]"
+                                />
+                              </label>
+
+                              <label className="sm:col-span-4 space-y-1">
+                                <span className="text-[11px] font-semibold text-[#404040]">Marca</span>
+                                <input
+                                  type="text"
+                                  value={item.brand}
+                                  onChange={(e) => handleUpdateItem(item.id, { brand: e.target.value })}
+                                  className="w-full h-8 px-2.5 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-md focus:bg-white focus:outline-none focus:border-[#111111]"
+                                />
+                              </label>
+                            </div>
+                          )}
                         </div>
-
-                        {/* Expandable Full Line Fields */}
-                        {isExpanded && (
-                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-2.5 border-t border-slate-100">
-                            <label className="sm:col-span-4 space-y-1">
-                              <span className="text-[11px] font-semibold text-slate-600">
-                                Código (SKU)
-                              </span>
-                              <input
-                                type="text"
-                                value={item.sku}
-                                onChange={(e) => handleUpdateItem(item.id, { sku: e.target.value })}
-                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                              />
-                            </label>
-
-                            <label className="sm:col-span-3 space-y-1">
-                              <span className="text-[11px] font-semibold text-slate-600">
-                                Unidad
-                              </span>
-                              <select
-                                value={item.unit}
-                                onChange={(e) => handleUpdateItem(item.id, { unit: e.target.value })}
-                                className="w-full px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                              >
-                                {DEFAULT_UNITS.map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <label className="sm:col-span-5 space-y-1">
-                              <span className="text-[11px] font-semibold text-slate-600">
-                                Modelo
-                              </span>
-                              <input
-                                type="text"
-                                value={item.model}
-                                onChange={(e) => handleUpdateItem(item.id, { model: e.target.value })}
-                                className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                              />
-                            </label>
-
-                            <label className="sm:col-span-8 space-y-1">
-                              <span className="text-[11px] font-semibold text-slate-600">
-                                Descripción en la Nota
-                              </span>
-                              <input
-                                type="text"
-                                value={item.description}
-                                onChange={(e) =>
-                                  handleUpdateItem(item.id, { description: e.target.value })
-                                }
-                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                              />
-                            </label>
-
-                            <label className="sm:col-span-4 space-y-1">
-                              <span className="text-[11px] font-semibold text-slate-600">Marca</span>
-                              <input
-                                type="text"
-                                value={item.brand}
-                                onChange={(e) => handleUpdateItem(item.id, { brand: e.target.value })}
-                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                              />
-                            </label>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
-              {/* Totals Summary Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-                <span className="font-mono tabular-nums font-bold text-slate-700">
-                  Productos: {totals.totalUnits}
-                </span>
-                <div className="flex flex-wrap items-center gap-4">
+              {/* Products Summary Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg text-xs">
+                <div className="flex items-center gap-3">
+                  <span className="font-mono tabular-nums font-semibold text-[#404040]">
+                    Productos: <strong className="text-[#111111]">{totals.totalUnits}</strong>
+                  </span>
                   {totals.totalDiscount > 0 && (
-                    <span className="font-mono tabular-nums text-emerald-700 font-semibold">
-                      Descuento: - S/ {formatAmount(totals.totalDiscount)}
+                    <>
+                      <span aria-hidden="true" className="text-[#E5E5E5]">|</span>
+                      <span className="font-mono tabular-nums text-[#404040]">
+                        Subtotal: S/ {formatAmount(totals.subtotalGross)}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3.5">
+                  {totals.totalDiscount > 0 && (
+                    <span className="font-mono tabular-nums font-semibold text-[#404040]">
+                      Dto. -S/ {formatAmount(totals.totalDiscount)}
                     </span>
                   )}
-                  <span className="text-sm font-mono tabular-nums font-extrabold text-[#0752CE]">
+                  <span className="text-sm font-mono tabular-nums font-extrabold text-[#111111]">
                     TOTAL: S/ {formatAmount(totals.grandTotal)}
                   </span>
                 </div>
               </div>
             </section>
 
-            {/* 2. Fast Client & Status Section */}
-            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    2
+            {/* 2. CLIENTE Y ESTADO */}
+            <section className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5]">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-md bg-[#111111] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    02
                   </span>
-                  <h2 className="text-[13.5px] font-semibold text-slate-900">Cliente y estado</h2>
+                  <div>
+                    <h2 className="text-sm font-bold text-[#111111] leading-tight">
+                      Cliente y estado
+                    </h2>
+                    <p className="text-[11px] text-[#404040]">
+                      Datos del comprador, numeración correlativa, fechas y estado de venta
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1926,18 +2083,18 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       client: { ...prev.client, name: 'CLIENTES VARIOS' },
                     }))
                   }
-                  className="text-xs font-semibold text-[#0752CE] hover:underline whitespace-nowrap"
+                  className="px-2.5 py-1 text-xs font-semibold text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] rounded-md transition-colors whitespace-nowrap"
                 >
                   Usar Clientes Varios
                 </button>
               </div>
 
+              {/* Client Primary Fields */}
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                {/* Client Name with Returning Customer Autocomplete */}
                 <div ref={clientContainerRef} className="sm:col-span-6 space-y-1 relative">
                   <label
                     htmlFor="sales-note-client-name"
-                    className="block text-xs font-semibold text-slate-600"
+                    className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]"
                   >
                     Cliente
                   </label>
@@ -1955,38 +2112,38 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       }));
                       if (savedNotes.length > 0) setClientDropdownOpen(true);
                     }}
-                    placeholder="Nombre o razón social"
-                    className="w-full px-3 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/30 focus:border-[#0752CE]"
+                    placeholder="Nombre completo o razón social"
+                    className="w-full h-9 px-3 text-xs font-medium text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
                   />
 
                   {clientDropdownOpen && clientSuggestions.length > 0 && (
                     <div
                       role="listbox"
                       aria-label="Clientes frecuentes guardados"
-                      className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-slate-200 rounded-lg shadow-lg divide-y divide-slate-100 max-h-52 overflow-y-auto"
+                      className="absolute left-0 right-0 top-full mt-1 z-20 bg-white border border-[#111111]/20 rounded-lg shadow-lg divide-y divide-[#E5E5E5] max-h-52 overflow-y-auto"
                     >
-                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400 bg-slate-50">
-                        Clientes de tus notas guardadas
+                      <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-[#404040] bg-[#F5F5F5]">
+                        Clientes recientes
                       </div>
                       {clientSuggestions.map((client) => (
                         <button
                           key={client.name}
                           type="button"
                           onClick={() => handleApplyClientSuggestion(client)}
-                          className="w-full text-left px-3 py-2 hover:bg-blue-50/70 transition-colors flex items-center justify-between gap-2"
+                          className="w-full text-left px-3 py-2 hover:bg-[#F5F5F5] transition-colors flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
-                            <p className="text-xs font-bold text-slate-900 truncate flex items-center gap-1.5">
-                              <UserCheck className="w-3.5 h-3.5 text-[#0752CE] shrink-0" />
+                            <p className="text-xs font-semibold text-[#111111] truncate flex items-center gap-1.5">
+                              <UserCheck className="w-3.5 h-3.5 text-[#404040] shrink-0" />
                               <span className="truncate">{client.name}</span>
                             </p>
                             {(client.docNumber || client.phone) && (
-                              <p className="text-[11px] font-mono text-slate-500 truncate mt-0.5">
+                              <p className="text-[11px] font-mono text-[#404040] truncate mt-0.5">
                                 {[client.docNumber, client.phone].filter(Boolean).join(' · ')}
                               </p>
                             )}
                           </div>
-                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                          <span className="text-[10px] font-mono text-[#404040] shrink-0">
                             {client.notesCount} {client.notesCount === 1 ? 'nota' : 'notas'}
                           </span>
                         </button>
@@ -1996,7 +2153,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                 </div>
 
                 <label className="sm:col-span-3 space-y-1">
-                  <span className="block text-xs font-semibold text-slate-600">DNI / RUC</span>
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
+                    DNI / RUC
+                  </span>
                   <input
                     type="text"
                     value={note.client.docNumber}
@@ -2007,12 +2166,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       }))
                     }
                     placeholder="Opcional"
-                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
+                    className="w-full h-9 px-3 text-xs font-mono tabular-nums text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
                   />
                 </label>
 
                 <label className="sm:col-span-3 space-y-1">
-                  <span className="block text-xs font-semibold text-slate-600">Teléfono</span>
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
+                    Teléfono
+                  </span>
                   <input
                     type="text"
                     value={note.client.phone}
@@ -2023,17 +2184,117 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                       }))
                     }
                     placeholder="Opcional"
-                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
+                    className="w-full h-9 px-3 text-xs font-mono tabular-nums text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                  />
+                </label>
+
+                <label className="sm:col-span-12 space-y-1">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
+                    Dirección del cliente
+                  </span>
+                  <input
+                    type="text"
+                    value={note.client.address}
+                    onChange={(e) =>
+                      setNote((prev) => ({
+                        ...prev,
+                        client: { ...prev.client, address: e.target.value },
+                      }))
+                    }
+                    placeholder="Dirección de entrega o domicilio (opcional)"
+                    className="w-full h-9 px-3 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
                   />
                 </label>
               </div>
 
-              {/* 1-Click Status Selector */}
-              <div className="space-y-1.5">
-                <span className="block text-xs font-semibold text-slate-600">
-                  Estado del pedido
+              {/* Numeración, Fechas y Vendedor */}
+              <div className="pt-3 border-t border-[#E5E5E5] space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#404040]">
+                    Numeración, fechas y vendedor
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRefreshTimestamp}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#404040] hover:text-[#111111] transition-colors"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Actualizar hora</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                  <label className="sm:col-span-3 space-y-1">
+                    <span className="block text-[11px] font-medium text-[#404040]">Serie</span>
+                    <input
+                      type="text"
+                      value={note.series}
+                      onChange={(e) => setNote((prev) => ({ ...prev, series: e.target.value }))}
+                      className="w-full h-9 px-3 text-xs font-mono uppercase font-semibold text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-4 space-y-1">
+                    <span className="block text-[11px] font-medium text-[#404040]">
+                      Correlativo
+                    </span>
+                    <SmartNumberInput
+                      value={note.correlative}
+                      min={1}
+                      max={99_999_999}
+                      integer
+                      ariaLabel="Número correlativo"
+                      onValueChange={(next) => setNote((prev) => ({ ...prev, correlative: next }))}
+                      className="w-full h-9 px-3 text-xs font-mono tabular-nums font-semibold text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-5 space-y-1">
+                    <span className="block text-[11px] font-medium text-[#404040]">Vendedor</span>
+                    <input
+                      type="text"
+                      value={note.seller}
+                      onChange={(e) => setNote((prev) => ({ ...prev, seller: e.target.value }))}
+                      placeholder="Nombre del vendedor"
+                      className="w-full h-9 px-3 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-7 space-y-1">
+                    <span className="block text-[11px] font-medium text-[#404040]">
+                      Fecha de emisión
+                    </span>
+                    <input
+                      id="sales-note-issue-dt"
+                      type="text"
+                      value={note.issueDateTime}
+                      onChange={(e) =>
+                        setNote((prev) => ({ ...prev, issueDateTime: e.target.value }))
+                      }
+                      className="w-full h-9 px-3 text-xs font-mono tabular-nums text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    />
+                  </label>
+
+                  <label className="sm:col-span-5 space-y-1">
+                    <span className="block text-[11px] font-medium text-[#404040]">
+                      Vencimiento
+                    </span>
+                    <input
+                      type="date"
+                      value={note.dueDate}
+                      onChange={(e) => setNote((prev) => ({ ...prev, dueDate: e.target.value }))}
+                      className="w-full h-9 px-3 text-xs font-mono tabular-nums text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Discreet Monochrome Status Selector */}
+              <div className="pt-3 border-t border-[#E5E5E5] space-y-2">
+                <span className="block text-[11px] font-bold uppercase tracking-[0.06em] text-[#404040]">
+                  Estado de la venta
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {SALE_NOTE_STATUSES.map((st) => {
                     const active = note.client.status === st;
                     return (
@@ -2047,149 +2308,41 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             client: { ...prev.client, status: st },
                           }))
                         }
-                        className={`py-2 px-2 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
+                        className={`inline-flex items-center justify-center gap-2 py-2 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                           active
-                            ? STATUS_BUTTON_ACTIVE[st]
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                        }`}
+                            ? 'bg-[#111111] text-white border-[#111111]'
+                            : 'bg-white text-[#404040] border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111]'
+                        } ${st === 'ANULADO' && active ? 'line-through' : ''}`}
                       >
-                        {st}
+                        <StatusIndicatorDot status={st} active={active} />
+                        <span>{st}</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
-
-              {/* Collapsible Secondary Document Fields (keeps editor fast & uncluttered) */}
-              <div className="pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowExtraDocFields((v) => !v)}
-                  aria-expanded={showExtraDocFields}
-                  className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-slate-600 hover:text-slate-950 py-1"
-                >
-                  <span>
-                    Numeración, fechas, dirección y vendedor{' '}
-                    <span className="font-mono text-slate-400 font-normal">
-                      ({docNumber} · {note.dueDate})
-                    </span>
-                  </span>
-                  {showExtraDocFields ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
-                  )}
-                </button>
-
-                {showExtraDocFields && (
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3">
-                    <label className="sm:col-span-3 space-y-1">
-                      <span className="text-xs font-semibold text-slate-600">Serie</span>
-                      <input
-                        type="text"
-                        value={note.series}
-                        onChange={(e) => setNote((prev) => ({ ...prev, series: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </label>
-
-                    <label className="sm:col-span-3 space-y-1">
-                      <span className="text-xs font-semibold text-slate-600">N° Correlativo</span>
-                      <SmartNumberInput
-                        value={note.correlative}
-                        min={1}
-                        max={99_999_999}
-                        integer
-                        ariaLabel="Número correlativo"
-                        onValueChange={(next) => setNote((prev) => ({ ...prev, correlative: next }))}
-                        className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </label>
-
-                    <label className="sm:col-span-6 space-y-1">
-                      <span className="text-xs font-semibold text-slate-600">Vendedor</span>
-                      <input
-                        type="text"
-                        value={note.seller}
-                        onChange={(e) => setNote((prev) => ({ ...prev, seller: e.target.value }))}
-                        placeholder="Opcional"
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </label>
-
-                    <label className="sm:col-span-12 space-y-1">
-                      <span className="text-xs font-semibold text-slate-600">
-                        Dirección del cliente
-                      </span>
-                      <input
-                        type="text"
-                        value={note.client.address}
-                        onChange={(e) =>
-                          setNote((prev) => ({
-                            ...prev,
-                            client: { ...prev.client, address: e.target.value },
-                          }))
-                        }
-                        placeholder="Dirección de entrega o domicilio (opcional)"
-                        className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </label>
-
-                    <div className="sm:col-span-7 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <label
-                          htmlFor="sales-note-issue-dt"
-                          className="text-xs font-semibold text-slate-600"
-                        >
-                          Fecha de emisión
-                        </label>
-                        <button
-                          type="button"
-                          onClick={handleRefreshTimestamp}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0752CE] hover:underline"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          <span>Hora actual</span>
-                        </button>
-                      </div>
-                      <input
-                        id="sales-note-issue-dt"
-                        type="text"
-                        value={note.issueDateTime}
-                        onChange={(e) =>
-                          setNote((prev) => ({ ...prev, issueDateTime: e.target.value }))
-                        }
-                        className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </div>
-
-                    <label className="sm:col-span-5 space-y-1">
-                      <span className="text-xs font-semibold text-slate-600">Vencimiento</span>
-                      <input
-                        type="date"
-                        value={note.dueDate}
-                        onChange={(e) => setNote((prev) => ({ ...prev, dueDate: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
-                      />
-                    </label>
-                  </div>
-                )}
-              </div>
             </section>
 
-            {/* 3. Fast 1-Click Payment & Observations */}
-            <section className="bg-white border border-slate-200/85 rounded-2xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-blue-50 text-[#0752CE] font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
-                    3
+            {/* 3. PAGO Y OBSERVACIONES */}
+            <section className="bg-white border border-[#E5E5E5] rounded-xl p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5]">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-6 h-6 rounded-md bg-[#111111] text-white font-mono text-[11px] font-bold flex items-center justify-center shrink-0">
+                    03
                   </span>
-                  <h2 className="text-[13.5px] font-semibold text-slate-900">Pago y observaciones</h2>
+                  <div>
+                    <h2 className="text-sm font-bold text-[#111111] leading-tight">
+                      Pago y observaciones
+                    </h2>
+                    <p className="text-[11px] text-[#404040]">
+                      Condición, métodos de pago, referencias, saldo y notas adicionales
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={handleAddPaymentLine}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0752CE] hover:text-[#0645B0] whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] hover:border-[#111111] rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Dividir pago</span>
@@ -2199,7 +2352,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               {/* Single-Payment 1-Click Method Selector (hidden when split into multiple lines) */}
               {effectivePayments.length <= 1 && (
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-slate-600">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
                     Método de pago
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
@@ -2211,10 +2364,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                           type="button"
                           aria-pressed={active}
                           onClick={() => handleQuickSelectPaymentMethod(method)}
-                          className={`py-2 px-2.5 text-xs font-semibold rounded-xl border transition-all whitespace-nowrap ${
+                          className={`py-2 px-2.5 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
-                              : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50 hover:text-slate-900'
+                              ? 'bg-[#111111] text-white border-[#111111]'
+                              : 'bg-white text-[#404040] border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111]'
                           }`}
                         >
                           {method}
@@ -2226,9 +2379,11 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               )}
 
               {/* Condition + Payment Amount(s) */}
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-5 space-y-1.5">
-                  <span className="block text-xs font-medium text-slate-600">Condición</span>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4">
+                <div className="sm:col-span-4 space-y-1.5">
+                  <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
+                    Condición de pago
+                  </span>
                   <div className="grid grid-cols-3 sm:grid-cols-1 gap-1.5">
                     {PAYMENT_CONDITIONS.map((cond) => {
                       const active = note.paymentCondition === cond;
@@ -2243,10 +2398,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                               paymentCondition: cond as PaymentCondition,
                             }))
                           }
-                          className={`py-1.5 px-2.5 text-xs font-semibold rounded-xl border text-center sm:text-left transition-all whitespace-nowrap ${
+                          className={`py-2 px-3 text-xs font-semibold rounded-lg border text-center sm:text-left transition-colors whitespace-nowrap ${
                             active
-                              ? 'bg-blue-50/85 text-[#0752CE] border-[#0752CE]/50 ring-1 ring-[#0752CE]/15'
-                              : 'bg-white text-slate-600 border-slate-200/90 hover:bg-slate-50'
+                              ? 'bg-[#111111] text-white border-[#111111]'
+                              : 'bg-white text-[#404040] border-[#E5E5E5] hover:border-[#111111] hover:text-[#111111]'
                           }`}
                         >
                           {cond}
@@ -2256,18 +2411,18 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                   </div>
                 </div>
 
-                <div className="sm:col-span-7 space-y-2">
+                <div className="sm:col-span-8 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-600">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
                       {effectivePayments.length > 1
-                        ? 'Pagos divididos'
+                        ? `Pagos divididos (${effectivePayments.length})`
                         : `Monto recibido (${activePaymentMethod})`}
                     </span>
                     {!note.autoSyncSinglePayment && (
                       <button
                         type="button"
                         onClick={handleSyncPaymentToTotal}
-                        className="text-[11px] font-bold text-[#0752CE] hover:underline whitespace-nowrap"
+                        className="text-[11px] font-semibold text-[#111111] underline underline-offset-2 whitespace-nowrap"
                       >
                         Igualar al total
                       </button>
@@ -2276,7 +2431,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
 
                   <div className="space-y-2">
                     {effectivePayments.map((payment, idx) => (
-                      <div key={payment.id} className="space-y-1.5">
+                      <div
+                        key={payment.id}
+                        className="p-2.5 bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg space-y-2"
+                      >
                         <div className="flex items-center gap-2">
                           {effectivePayments.length > 1 ? (
                             <select
@@ -2287,7 +2445,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                                   method: e.target.value as PaymentMethod,
                                 })
                               }
-                              className="flex-1 min-w-0 px-2.5 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]"
+                              className="flex-1 min-w-0 h-8 px-2.5 text-xs font-semibold text-[#111111] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#111111]"
                             >
                               {PAYMENT_METHODS.map((m) => (
                                 <option key={m} value={m}>
@@ -2296,7 +2454,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                               ))}
                             </select>
                           ) : (
-                            <span className="px-2.5 py-2 text-xs font-mono font-bold text-slate-500 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
+                            <span className="h-8 px-2.5 inline-flex items-center text-xs font-mono font-bold text-[#404040] bg-white border border-[#E5E5E5] rounded-md shrink-0">
                               S/
                             </span>
                           )}
@@ -2310,7 +2468,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             }
                             className={`${
                               effectivePayments.length > 1 ? 'w-28' : 'flex-1 min-w-0'
-                            } px-2.5 py-2 text-xs font-mono tabular-nums font-bold text-right bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:border-[#0752CE]`}
+                            } h-8 px-2.5 text-xs font-mono tabular-nums font-bold text-right text-[#111111] bg-white border border-[#E5E5E5] rounded-md focus:outline-none focus:border-[#111111]`}
                           />
 
                           {effectivePayments.length > 1 && (
@@ -2318,7 +2476,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                               type="button"
                               onClick={() => handleRemovePaymentLine(payment.id)}
                               aria-label={`Eliminar pago ${idx + 1}`}
-                              className="p-2 text-slate-400 hover:text-red-600 rounded-md shrink-0"
+                              className="p-1.5 text-[#404040] hover:text-[#111111] hover:bg-white rounded-md shrink-0 transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -2332,50 +2490,61 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                             handleUpdatePayment(payment.id, { reference: e.target.value })
                           }
                           placeholder="Referencia / N° de operación (opcional)"
-                          className="w-full px-2.5 py-1.5 text-[11px] bg-slate-50/70 border border-slate-200/80 rounded-md focus:bg-white focus:outline-none focus:border-[#0752CE]"
+                          className="w-full h-7 px-2.5 text-[11px] text-[#111111] bg-white border border-[#E5E5E5] rounded-md placeholder:text-[#404040]/50 focus:outline-none focus:border-[#111111]"
                         />
                       </div>
                     ))}
                   </div>
+                </div>
+              </div>
 
-                  {/* Live Payment Reconciliation Feedback */}
-                  {!note.autoSyncSinglePayment && totals.grandTotal > 0 && (
-                    <div
-                      className={`px-3 py-2 rounded-lg text-xs space-y-1.5 ${
-                        reconciliation.state === 'due'
-                          ? 'bg-amber-50 border border-amber-200 text-amber-900'
-                          : reconciliation.state === 'change'
-                            ? 'bg-blue-50 border border-blue-200 text-blue-900'
-                            : 'bg-emerald-50 border border-emerald-200 text-emerald-900'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold font-mono tabular-nums">
-                          {reconciliation.state === 'due'
-                            ? `Saldo pendiente: S/ ${formatAmount(reconciliation.balanceDue)}`
-                            : reconciliation.state === 'change'
-                              ? `Vuelto: S/ ${formatAmount(reconciliation.changeAmount)}`
-                              : 'Pago cuadrado con el total'}
-                        </span>
-                        {reconciliation.state === 'due' && (
-                          <button
-                            type="button"
-                            onClick={handleSyncPaymentToTotal}
-                            className="text-[11px] font-bold underline whitespace-nowrap"
-                          >
-                            Completar
-                          </button>
-                        )}
-                      </div>
-                      {reconciliation.state === 'due' && note.client.status === 'PARCIAL' && (
-                        <p className="text-[11px] text-amber-800">
-                          Estado ajustado automáticamente a <strong>PARCIAL</strong> por saldo
-                          pendiente.
-                        </p>
-                      )}
-                      {reconciliation.state === 'due' && note.client.status === 'CANCELADO' && (
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-amber-900">
-                          <span>Hay saldo pendiente con estado CANCELADO.</span>
+              {/* Highlighted Received Total & Pending Balance Reconciliation Bar */}
+              <div className="grid grid-cols-2 gap-2.5 p-3 bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg">
+                <div className="space-y-0.5">
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-[#404040]">
+                    Total recibido
+                  </span>
+                  <p className="text-sm font-mono tabular-nums font-extrabold text-[#111111]">
+                    S/ {formatAmount(totals.totalPaid)}
+                  </p>
+                </div>
+
+                <div className="space-y-0.5 text-right border-l border-[#E5E5E5] pl-3">
+                  <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-[#404040]">
+                    {reconciliation.state === 'due' && !note.autoSyncSinglePayment
+                      ? 'Saldo pendiente'
+                      : reconciliation.state === 'change' && !note.autoSyncSinglePayment
+                        ? 'Vuelto'
+                        : 'Saldo pendiente'}
+                  </span>
+                  <p
+                    className={`text-sm font-mono tabular-nums font-extrabold ${
+                      reconciliation.state === 'due' && !note.autoSyncSinglePayment
+                        ? 'text-[#111111]'
+                        : 'text-[#404040]'
+                    }`}
+                  >
+                    {reconciliation.state === 'due' && !note.autoSyncSinglePayment
+                      ? `S/ ${formatAmount(reconciliation.balanceDue)}`
+                      : reconciliation.state === 'change' && !note.autoSyncSinglePayment
+                        ? `S/ ${formatAmount(reconciliation.changeAmount)}`
+                        : 'S/ 0.00'}
+                  </p>
+                </div>
+
+                {!note.autoSyncSinglePayment &&
+                  totals.grandTotal > 0 &&
+                  reconciliation.state === 'due' && (
+                    <div className="col-span-2 pt-2 mt-0.5 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#111111]">
+                      <span>
+                        {note.client.status === 'PARCIAL'
+                          ? 'Estado ajustado automáticamente a PARCIAL por saldo pendiente.'
+                          : note.client.status === 'CANCELADO'
+                            ? 'Existe saldo pendiente con estado CANCELADO.'
+                            : 'Queda saldo pendiente por cobrar.'}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        {note.client.status === 'CANCELADO' && (
                           <button
                             type="button"
                             onClick={() =>
@@ -2384,19 +2553,25 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                                 client: { ...prev.client, status: 'PARCIAL' },
                               }))
                             }
-                            className="font-bold underline whitespace-nowrap"
+                            className="font-bold underline underline-offset-2 whitespace-nowrap"
                           >
                             Cambiar a PARCIAL
                           </button>
-                        </div>
-                      )}
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleSyncPaymentToTotal}
+                          className="font-bold underline underline-offset-2 whitespace-nowrap"
+                        >
+                          Completar saldo
+                        </button>
+                      </div>
                     </div>
                   )}
-                </div>
               </div>
 
               {/* Optional IGV (18%) Breakdown Toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50/80 border border-slate-200/80">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-lg bg-[#F5F5F5] border border-[#E5E5E5]">
                 <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
@@ -2407,56 +2582,68 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
                         showIgvBreakdown: e.target.checked,
                       }))
                     }
-                    className="w-4 h-4 rounded border-slate-300 text-[#0752CE] focus:ring-[#0752CE]"
+                    className="w-4 h-4 rounded border-[#404040] accent-[#111111]"
                   />
-                  <span className="text-xs font-semibold text-slate-800">
+                  <span className="text-xs font-semibold text-[#111111]">
                     Mostrar desglose de IGV (18%)
                   </span>
                 </label>
                 {igvPreview ? (
-                  <span className="text-[11px] font-mono tabular-nums text-slate-600">
-                    Op. Gravada: <strong>S/ {formatAmount(igvPreview.taxableBase)}</strong> · IGV:{' '}
-                    <strong>S/ {formatAmount(igvPreview.igvAmount)}</strong>
+                  <span className="text-[11px] font-mono tabular-nums text-[#404040]">
+                    Op. Gravada:{' '}
+                    <strong className="text-[#111111]">
+                      S/ {formatAmount(igvPreview.taxableBase)}
+                    </strong>{' '}
+                    · IGV:{' '}
+                    <strong className="text-[#111111]">
+                      S/ {formatAmount(igvPreview.igvAmount)}
+                    </strong>
                   </span>
                 ) : (
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-[#404040]">
                     Opcional en vista A4 y PDF
                   </span>
                 )}
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-slate-600">
+              {/* Observations */}
+              <label className="block space-y-1.5">
+                <span className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#404040]">
                   Observaciones / Entrega (opcional)
                 </span>
                 <textarea
                   rows={2}
                   value={note.notes}
                   onChange={(e) => setNote((prev) => ({ ...prev, notes: e.target.value }))}
-                  placeholder="Ej. Entrega estación del tren / Garantía directa TecRuta…"
-                  className="w-full px-3 py-2 text-xs bg-slate-50/70 border border-slate-200/90 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0752CE]/20 focus:border-[#0752CE]"
+                  placeholder="Ej. Entrega en estación del tren / Garantía directa TecRuta…"
+                  className="w-full px-3 py-2 text-xs text-[#111111] bg-[#F5F5F5] border border-[#E5E5E5] rounded-lg placeholder:text-[#404040]/50 focus:bg-white focus:outline-none focus:border-[#111111] transition-colors"
                 />
               </label>
             </section>
           </div>
 
-          {/* RIGHT COLUMN: Sticky Executive Live A4 Preview & Print Target */}
+          {/* RIGHT COLUMN: Sticky True-Scale Live A4 Preview & Print Target */}
           <div
             className={`sales-note-print-container xl:col-span-6 xl:sticky xl:top-20 ${
               mobileView === 'editor' ? 'hidden xl:block' : 'block'
             }`}
           >
-            <div className="no-print flex items-center justify-between mb-2.5 px-1">
-              <span className="text-xs font-semibold text-slate-800">
-                Vista previa en vivo · Formato A4
-              </span>
-              <span className="text-[11px] text-slate-500">
-                Mismo diseño exacto al descargar PDF o imprimir
+            <div className="no-print flex items-center justify-between gap-2 mb-2.5 px-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-[#111111]">
+                  Vista previa A4
+                </span>
+                <span className="text-[10px] font-mono text-[#404040] px-1.5 py-0.5 bg-white border border-[#E5E5E5] rounded">
+                  210 × 297 mm
+                </span>
+              </div>
+              <span className="text-[11px] text-[#404040]">
+                Idéntica al PDF descargado
               </span>
             </div>
 
-            <div className="bg-slate-100/80 border border-slate-200/80 rounded-2xl p-3 sm:p-4 print:p-0 print:bg-transparent print:border-0 print:rounded-none">
-              <SalesNoteDocument id="sales-note-printable" note={note} />
+            <div className="bg-[#EBEBEB]/75 border border-[#E5E5E5] rounded-xl p-3 sm:p-4 print:p-0 print:bg-transparent print:border-0 print:rounded-none">
+              <ScaledA4Preview note={note} />
             </div>
           </div>
         </div>

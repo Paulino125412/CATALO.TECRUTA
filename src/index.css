@@ -82,6 +82,20 @@
     width: 100% !important;
   }
 
+  .sales-note-scale-outer {
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+  }
+
+  .sales-note-scale-inner {
+    transform: none !important;
+    width: 100% !important;
+  }
+
   .sales-note-sheet {
     border: none !important;
     border-radius: 0 !important;
@@ -89,6 +103,7 @@
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
+    min-height: auto !important;
   }
 }
 
