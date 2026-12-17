@@ -1581,11 +1581,15 @@ export function PdfStudio({
                                 </div>
                                 <div>
                                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                                    Título Línea 2
+                                    Subtítulo / Línea 2
                                   </label>
                                   <input
                                     type="text"
-                                    value={cfg.coverTitleLine2}
+                                    value={
+                                      cfg.coverTitleLine2?.trim().toUpperCase() === 'DISPONIBLES'
+                                        ? 'Productos disponibles'
+                                        : cfg.coverTitleLine2
+                                    }
                                     onChange={(e) =>
                                       onUpdatePdfDesign({ coverTitleLine2: e.target.value })
                                     }
@@ -2019,7 +2023,7 @@ export function PdfStudio({
                       onClick={onOpenCatalog}
                       className="inline-flex items-center gap-1 text-[#0752CE] hover:underline font-bold"
                     >
-                      <span>Ver en Inventario API</span>
+                      <span>Ver en Inventario</span>
                       <ArrowRight className="w-3 h-3" />
                     </button>
                   </div>

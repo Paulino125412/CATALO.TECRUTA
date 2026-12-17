@@ -165,21 +165,30 @@ export function PdfPreview({
                 </div>
               )}
 
-              <div className="pt-1 leading-none space-y-1">
-                <div className="text-3xl sm:text-4xl font-display font-extrabold tracking-tight text-white">
-                  {effectiveCopy.line1 || 'CATÁLOGO'}
-                </div>
-                <div
-                  className={`${
-                    (effectiveCopy.line2 || '').length > 18
-                      ? 'text-2xl sm:text-3xl'
-                      : 'text-3xl sm:text-4xl'
-                  } font-display font-extrabold tracking-tight break-words`}
-                  style={{ color: pal.brandAccent }}
-                >
-                  {effectiveCopy.line2 || 'DISPONIBLES'}
-                </div>
-              </div>
+              {(() => {
+                const coverLine1 = effectiveCopy.line1 || 'CATÁLOGO';
+                const coverLine2 = effectiveCopy.line2 || 'Productos disponibles';
+                const isSubtitleLine2 = coverLine2 !== coverLine2.toUpperCase();
+                return (
+                  <div className="pt-1 leading-none space-y-1.5">
+                    <div className="text-4xl sm:text-[42px] font-display font-extrabold tracking-tight text-white">
+                      {coverLine1}
+                    </div>
+                    <div
+                      className={`${
+                        isSubtitleLine2
+                          ? 'text-xl sm:text-2xl font-display font-bold tracking-tight'
+                          : coverLine2.length > 18
+                          ? 'text-2xl sm:text-3xl font-display font-extrabold tracking-tight'
+                          : 'text-3xl sm:text-4xl font-display font-extrabold tracking-tight'
+                      } break-words`}
+                      style={{ color: pal.brandAccent }}
+                    >
+                      {coverLine2}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="w-16 h-1 rounded-full" style={{ backgroundColor: pal.highlight }} />
 
@@ -239,35 +248,39 @@ export function PdfPreview({
                   return (
                     <div
                       key={prod.id}
-                      className="bg-white rounded-2xl p-3 flex flex-col items-center justify-between text-slate-900 shadow-md relative"
+                      className="bg-white rounded-2xl p-2.5 flex flex-col justify-between text-slate-900 shadow-md relative"
                     >
                       {pct >= 5 && (
                         <span
-                          className="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[9px] font-extrabold"
+                          className="absolute top-2 right-2 px-1.5 py-0.5 rounded text-[10px] font-extrabold z-10"
                           style={{ backgroundColor: pal.highlight, color: pal.highlightText }}
                         >
                           -{pct}%
                         </span>
                       )}
-                      <img
-                        src={imageSource(prod)}
-                        alt={prod.name}
-                        referrerPolicy="no-referrer"
-                        className="h-24 sm:h-28 w-full object-contain my-auto"
-                      />
+                      <div className="flex-1 flex items-center justify-center px-1 py-1 min-h-[86px]">
+                        <img
+                          src={imageSource(prod)}
+                          alt={prod.name}
+                          referrerPolicy="no-referrer"
+                          className="h-20 sm:h-24 w-full object-contain"
+                        />
+                      </div>
                       {cfg.showCoverProductLabels && (
                         <div
-                          className="w-full mt-2 px-2 py-1 rounded-lg flex items-center justify-between gap-1 text-[10px]"
+                          className="w-full mt-1.5 px-2.5 py-2 rounded-xl flex flex-col gap-1"
                           style={{ backgroundColor: pal.rowAlt }}
                         >
-                          <span className="font-bold truncate text-slate-800">{prod.brand}</span>
+                          <div className="text-xs sm:text-[13px] font-bold leading-snug text-slate-900 line-clamp-2 min-h-[32px]">
+                            {prod.name}
+                          </div>
                           {cfg.showPrices && (
-                            <span
-                              className="font-mono font-extrabold shrink-0"
+                            <div
+                              className="text-base sm:text-[17px] font-mono font-extrabold leading-tight tracking-tight"
                               style={{ color: pal.accent }}
                             >
                               {fmtPrice(prod.price)}
-                            </span>
+                            </div>
                           )}
                         </div>
                       )}

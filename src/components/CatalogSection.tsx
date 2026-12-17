@@ -31,17 +31,29 @@ type SortMode = 'stock_asc' | 'stock_desc' | 'price_asc' | 'price_desc' | 'name_
 
 const PAGE_SIZE = 50;
 
-function InventoryThumb({ src, alt }: { src?: string; alt: string }) {
+function InventoryThumb({
+  src,
+  alt,
+  sizeClass = 'w-11 h-11',
+}: {
+  src?: string;
+  alt: string;
+  sizeClass?: string;
+}) {
   const [failed, setFailed] = useState(false);
   if (!src || failed) {
     return (
-      <div className="w-11 h-11 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0">
+      <div
+        className={`${sizeClass} rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0`}
+      >
         <Package className="w-4 h-4 text-slate-400" />
       </div>
     );
   }
   return (
-    <div className="w-11 h-11 rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden">
+    <div
+      className={`${sizeClass} rounded-lg bg-white border border-slate-200 p-1 flex items-center justify-center shrink-0 overflow-hidden`}
+    >
       <img
         src={src}
         alt={alt}
@@ -216,7 +228,7 @@ export function CatalogSection({ data, onEditProduct }: Props) {
       <section className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-slate-200/80">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight text-slate-950">
-            Inventario API
+            Inventario
           </h1>
           <p className="text-[13px] text-slate-500 mt-1">
             Revisa stock real, busca por SKU o nombre y edita productos puntuales antes de generar PDF o Nota de Venta.
@@ -249,7 +261,7 @@ export function CatalogSection({ data, onEditProduct }: Props) {
               stockFilter === 'all' ? 'text-[#0752CE]' : 'text-slate-500'
             }`}
           >
-            Total en API
+            Total de productos
           </div>
           <div className="text-2xl font-bold font-mono tabular-nums text-slate-950 mt-1">
             {metrics.totalSkus}
@@ -437,7 +449,7 @@ export function CatalogSection({ data, onEditProduct }: Props) {
             <strong className="text-slate-900">{filteredProducts.length}</strong>{' '}
             {filteredProducts.length === 1 ? 'SKU' : 'SKUs'}
             {filteredProducts.length !== data.products.length && (
-              <span> (total en API: {data.products.length})</span>
+              <span> (total de productos: {data.products.length})</span>
             )}
           </div>
           {hasActiveFilters && (
@@ -474,7 +486,115 @@ export function CatalogSection({ data, onEditProduct }: Props) {
         </section>
       ) : (
         <section className="bg-white border border-slate-200/85 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
-          <div className="overflow-x-auto">
+          {/* Mobile Product Cards (< 768px) */}
+          <div
+            data-testid="inventory-mobile-cards"
+            className="md:hidden divide-y divide-slate-100"
+          >
+            {visibleProducts.map((p) => {
+              const stock = Number(p.stock) || 0;
+              const brand = displayBrand(p);
+              const isHidden = hiddenSet.has(p.id);
+              const hasDiscount = Boolean(p.compareAtPrice && p.compareAtPrice > p.price);
+              const storeLink = p.slug ? productUrl(p) : '';
+
+              return (
+                <article key={p.id} className="p-3.5 space-y-2.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <InventoryThumb
+                      src={imageSource(p)}
+                      alt={p.name}
+                      sizeClass="w-14 h-14"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="text-[13px] font-semibold text-slate-900 line-clamp-2 leading-snug break-words">
+                        {p.name}
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px]">
+                        <span className="font-bold text-[#0752CE]">{brand}</span>
+                        <span aria-hidden="true" className="text-slate-300">·</span>
+                        <span className="font-mono tabular-nums text-slate-600 break-all">
+                          SKU: {p.sku || '—'}
+                        </span>
+                      </div>
+                      {(p.isManual || p.isModified || isHidden) && (
+                        <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                          {p.isManual && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-50 text-[#0752CE] font-bold">
+                              Manual
+                            </span>
+                          )}
+                          {!p.isManual && p.isModified && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 font-bold">
+                              Editado
+                            </span>
+                          )}
+                          {isHidden && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-bold">
+                              Oculto en PDF
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <div className="flex items-baseline gap-1.5 font-mono tabular-nums">
+                        <span className="text-sm font-bold text-slate-950">
+                          {money(p.price, cur)}
+                        </span>
+                        {hasDiscount && p.compareAtPrice && (
+                          <span className="text-[11px] text-slate-400 line-through">
+                            {money(p.compareAtPrice, cur)}
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`inline-flex items-center justify-center px-2 py-0.5 rounded-md font-mono tabular-nums text-[11px] font-bold whitespace-nowrap ${
+                          stock <= 0
+                            ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                            : stock <= 3
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {stock <= 0 ? 'Agotado (0)' : `${stock} unid.`}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {storeLink && (
+                        <a
+                          href={storeLink}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Ver ${p.name} en tecruta.com`}
+                          title="Ver en tecruta.com"
+                          className="p-2 text-slate-400 hover:text-[#0752CE] hover:bg-slate-100 rounded-lg transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onEditProduct(p)}
+                        aria-label={`Editar ${p.name}`}
+                        className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-bold text-slate-700 bg-white border border-slate-200 hover:border-[#0752CE] hover:text-[#0752CE] rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        <span>Editar</span>
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table (>= 768px) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -596,7 +716,7 @@ export function CatalogSection({ data, onEditProduct }: Props) {
           </div>
 
           {filteredProducts.length > visibleProducts.length && (
-            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 text-xs">
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
               <span className="text-slate-500 font-mono tabular-nums">
                 Restan {filteredProducts.length - visibleProducts.length} SKUs por mostrar
               </span>

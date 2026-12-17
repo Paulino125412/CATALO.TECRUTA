@@ -121,8 +121,8 @@ export function ProductModal({ product, onClose, onSave, onDelete }: Props) {
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 {isNew
-                  ? 'Se guardará localmente sin consumir créditos de la API y aparecerá en la web y el PDF.'
-                  : 'Tus cambios manuales quedan protegidos incluso cuando actualices la API.'}
+                  ? 'Se guardará localmente y aparecerá en el inventario y el catálogo PDF.'
+                  : 'Tus cambios manuales quedan protegidos incluso cuando actualices el catálogo.'}
               </p>
             </div>
           </div>

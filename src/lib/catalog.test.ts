@@ -1189,4 +1189,26 @@ test('computeCatalogMetrics and formatCoverCountBadge keep grouped cards and in-
   assert.equal(badge.inline, '2 fichas · 3 SKUs');
 });
 
+test('resolveEffectiveCoverCopy defaults to CATÁLOGO + Productos disponibles and upgrades legacy DISPONIBLES without overriding custom subtitles', () => {
+  const allCards = cardsFor(sampleProducts, { ...defaults, groups: [] });
+
+  const defaultCopy = resolveEffectiveCoverCopy(defaultPdfDesign, allCards);
+  assert.equal(defaultCopy.line1, 'CATÁLOGO');
+  assert.equal(defaultCopy.line2, 'Productos disponibles');
+
+  const legacySavedCopy = resolveEffectiveCoverCopy(
+    { ...defaultPdfDesign, coverTitleLine1: 'CATÁLOGO', coverTitleLine2: 'DISPONIBLES' },
+    allCards
+  );
+  assert.equal(legacySavedCopy.line1, 'CATÁLOGO');
+  assert.equal(legacySavedCopy.line2, 'Productos disponibles');
+
+  const customCopy = resolveEffectiveCoverCopy(
+    { ...defaultPdfDesign, coverTitleLine1: 'CATÁLOGO', coverTitleLine2: 'Edición Corporativa' },
+    allCards
+  );
+  assert.equal(customCopy.line2, 'Edición Corporativa');
+});
+
+
 

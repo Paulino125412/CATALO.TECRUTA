@@ -93,6 +93,7 @@ async function processUploadedLogoFile(file: File): Promise<string> {
 export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
   const initial = extractSharedCompanyConfig(settings);
   const [companyName, setCompanyName] = useState(initial.companyName);
+  const [tagline, setTagline] = useState(initial.tagline ?? '');
   const [ruc, setRuc] = useState(initial.ruc);
   const [addressLine1, setAddressLine1] = useState(initial.addressLine1);
   const [website, setWebsite] = useState(initial.website);
@@ -176,6 +177,7 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
 
     onSave({
       companyName: companyName.trim() || 'TECRUTA',
+      tagline: tagline.trim(),
       ruc: ruc.trim(),
       addressLine1: addressLine1.trim(),
       website: website.trim().replace(/^https?:\/\//i, ''),
@@ -191,18 +193,13 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
 
   // Live preview values (strictly hiding any empty optional field)
   const previewName = companyName.trim() || 'TECRUTA';
+  const previewTagline = tagline.trim();
   const previewRuc = ruc.trim();
   const previewAddress = addressLine1.trim();
   const previewPhones = whatsapps.map((p) => formatPhoneDisplay(p)).filter(Boolean).join(' / ');
   const previewEmail = email.trim().toLowerCase();
   const previewWebsite = website.trim().replace(/^https?:\/\//i, '').toLowerCase();
-  const previewContactLine = [
-    previewPhones ? `WhatsApp: ${previewPhones}` : '',
-    previewEmail,
-    previewWebsite,
-  ]
-    .filter(Boolean)
-    .join('  ·  ');
+  const previewWebEmailLine = [previewWebsite, previewEmail].filter(Boolean).join('  ·  ');
   const previewDate = formatNoteDateDisplay(getLimaDateAndTime().dueDate);
   const optionalFilledCount = [yapePlin, bankAccounts, warrantyText].filter(
     (v) => v.trim().length > 0
@@ -289,6 +286,11 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                       <p className="text-sm sm:text-base font-bold tracking-tight text-[#2B2B2B] uppercase leading-tight break-words">
                         {previewName}
                       </p>
+                      {previewTagline && (
+                        <p className="text-[11px] font-medium text-[#6B6B6B] leading-snug break-words">
+                          {previewTagline}
+                        </p>
+                      )}
                       {previewRuc && (
                         <p className="text-[11px] font-semibold font-mono tabular-nums text-[#2B2B2B]">
                           RUC {previewRuc}
@@ -299,9 +301,14 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                           {previewAddress}
                         </p>
                       )}
-                      {previewContactLine && (
+                      {previewWebEmailLine && (
                         <p className="text-[11px] text-[#6B6B6B] leading-snug break-words">
-                          {previewContactLine}
+                          {previewWebEmailLine}
+                        </p>
+                      )}
+                      {previewPhones && (
+                        <p className="text-[11px] font-mono tabular-nums text-[#6B6B6B] leading-snug break-words">
+                          {previewPhones}
                         </p>
                       )}
                     </div>
@@ -360,6 +367,20 @@ export function CompanySettingsModal({ settings, onClose, onSave }: Props) {
                     onChange={(e) => setRuc(e.target.value)}
                     placeholder="20XXXXXXXXX"
                     className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs font-mono tabular-nums text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
+                  />
+                </label>
+
+                <label className="sm:col-span-12 block space-y-1.5">
+                  <span className="text-xs font-semibold text-[#6B6B6B]">
+                    Frase o descripción corta <span className="font-normal">(debajo del nombre · opcional)</span>
+                  </span>
+                  <input
+                    type="text"
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    maxLength={120}
+                    placeholder="Ej. Venta de productos tecnológicos"
+                    className="w-full h-11 sm:h-10 px-3 text-sm sm:text-xs text-[#2B2B2B] bg-[#F3F3F3]/70 border border-[#DDDDDD] rounded-lg placeholder:text-[#6B6B6B]/60 focus:bg-white focus:outline-none focus:border-[#2B2B2B] transition-colors"
                   />
                 </label>
               </div>

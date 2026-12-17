@@ -586,24 +586,36 @@ export async function createCatalogPdf(
       paragraph(effectiveCopy.badge.toUpperCase(), 62, 101.5, 344, 8.5, pal.highlightText, 1, true);
     }
 
-    // Giant 2-line Headline
-    paragraph(effectiveCopy.line1 || 'CATÁLOGO', 48, 170, 440, 44, '#FFFFFF', 1, true);
-    const line2Len = (effectiveCopy.line2 || '').length;
-    const line2FontSize = line2Len > 22 ? 26 : line2Len > 15 ? 33 : 43;
+    // Giant Title + Subtitle / Line 2
+    const coverLine1 = effectiveCopy.line1 || 'CATÁLOGO';
+    const coverLine2 = effectiveCopy.line2 || 'Productos disponibles';
+    const isSubtitleLine2 = coverLine2 !== coverLine2.toUpperCase();
+    paragraph(coverLine1, 48, 170, 440, isSubtitleLine2 ? 48 : 44, '#FFFFFF', 1, true);
+    const line2Len = coverLine2.length;
+    const line2FontSize = isSubtitleLine2
+      ? line2Len > 28
+        ? 19
+        : 22
+      : line2Len > 22
+      ? 26
+      : line2Len > 15
+      ? 33
+      : 43;
+    const line2Y = isSubtitleLine2 ? 206 : 222;
     paragraph(
-      effectiveCopy.line2 || 'DISPONIBLES',
+      coverLine2,
       48,
-      222,
+      line2Y,
       440,
       line2FontSize,
       pal.brandAccent,
       2,
       true,
-      1.1
+      1.15
     );
 
     // Crisp visual accent rule separating title from copy
-    rect(48, 244, 68, 4, pal.highlight, 2);
+    rect(48, isSubtitleLine2 ? 232 : 244, 68, 4, pal.highlight, 2);
 
     // 2-line Subtitle
     if (pdfCfg.coverSubtitleLine1) {
@@ -663,12 +675,12 @@ export async function createCatalogPdf(
     );
 
     if (pdfCfg.coverStyle === 'showcase_2x2') {
-      const gridStartX = 536;
-      const gridStartY = 62;
-      const boxW = 182;
-      const boxH = 182;
-      const gapX = 18;
-      const gapY = 18;
+      const gridStartX = 528;
+      const gridStartY = 42;
+      const boxW = 194;
+      const boxH = 194;
+      const gapX = 16;
+      const gapY = 16;
 
       for (let i = 0; i < 4; i++) {
         const prod = showcaseProducts[i];
@@ -684,9 +696,9 @@ export async function createCatalogPdf(
             imageSource(prod),
             '/api/image?id=' + encodeURIComponent(prod.id)
           );
-          const imgAreaH = pdfCfg.showCoverProductLabels ? 126 : 148;
+          const imgAreaH = pdfCfg.showCoverProductLabels ? 98 : 162;
           if (im) {
-            image(im, bx + 16, by + 16, boxW - 32, imgAreaH);
+            image(im, bx + 14, by + 12, boxW - 28, imgAreaH);
           }
           if (
             pdfCfg.showPrices &&
@@ -696,15 +708,23 @@ export async function createCatalogPdf(
           ) {
             const pct = Math.round(((prod.compareAtPrice - prod.price) / prod.compareAtPrice) * 100);
             if (pct >= 5) {
-              rect(bx + boxW - 50, by + 10, 40, 17, pal.highlight, 4);
-              text(`-${pct}%`, bx + boxW - 43, by + 21.5, 7.5, pal.highlightText, true);
+              rect(bx + boxW - 48, by + 10, 38, 17, pal.highlight, 4);
+              text(`-${pct}%`, bx + boxW - 41, by + 21.5, 7.8, pal.highlightText, true);
             }
           }
           if (pdfCfg.showCoverProductLabels) {
-            rect(bx + 10, by + boxH - 36, boxW - 20, 26, pal.rowAlt, 7);
-            paragraph(prod.brand + ' · ' + prod.name, bx + 16, by + boxH - 20, boxW - 84, 7.2, pal.ink, 1, true);
+            const panelX = bx + 8;
+            const panelW = boxW - 16;
+            const panelH = 68;
+            const panelY = by + boxH - panelH - 8;
+            rect(panelX, panelY, panelW, panelH, pal.rowAlt, 9);
+
+            paragraph(prod.name, panelX + 9, panelY + 16, panelW - 18, 9.8, pal.ink, 2, true, 1.2);
+
             if (pdfCfg.showPrices) {
-              text(fmtPrice(prod.price), bx + boxW - 64, by + boxH - 20, 8.2, pal.accent, true);
+              const priceLabel = fmtPrice(prod.price);
+              const priceFontSize = priceLabel.length > 14 ? 11.5 : 14.5;
+              text(priceLabel, panelX + 9, panelY + panelH - 10, priceFontSize, pal.accent, true);
             }
           }
           doc.link(bx, by, boxW, boxH, { url: resolveProductActionUrl(prod) });
@@ -712,16 +732,16 @@ export async function createCatalogPdf(
       }
 
       if (pdfCfg.showCoverShippingCard) {
-        const cardY = 458;
-        rect(538, cardY + 3, 382, 54, '#040F24', 12);
-        rect(536, cardY, 382, 54, '#FFFFFF', 12);
-        rect(536, cardY, 382, 4, pal.highlight, 2);
-        text(pdfCfg.coverShippingTitle || 'Envíos a todo el Perú', 552, cardY + 23, 10.5, pal.ink, true);
+        const cardY = 460;
+        rect(530, cardY + 3, 404, 54, '#040F24', 12);
+        rect(528, cardY, 404, 54, '#FFFFFF', 12);
+        rect(528, cardY, 404, 4, pal.highlight, 2);
+        text(pdfCfg.coverShippingTitle || 'Envíos a todo el Perú', 544, cardY + 23, 10.5, pal.ink, true);
         paragraph(
           pdfCfg.coverShippingText || s.shipping,
-          552,
+          544,
           cardY + 37,
-          254,
+          264,
           8.2,
           pal.muted,
           2,
@@ -730,9 +750,9 @@ export async function createCatalogPdf(
         );
         const scopedVariants = cards.reduce((n, c) => n + c.variants.length, 0);
         const coverBadge = formatCoverCountBadge(cards.length, scopedVariants);
-        rect(798, cardY + 11, 108, 34, pal.accent, 8);
-        text(coverBadge.primary, 808, cardY + 25, 9, '#FFFFFF', true);
-        text(coverBadge.secondary, 808, cardY + 37, 7.2, '#DBEAFE');
+        rect(814, cardY + 11, 108, 34, pal.accent, 8);
+        text(coverBadge.primary, 824, cardY + 25, 9, '#FFFFFF', true);
+        text(coverBadge.secondary, 824, cardY + 37, 7.2, '#DBEAFE');
       }
     } else if (pdfCfg.coverStyle === 'hero_single') {
       const heroProd = showcaseProducts[0] || data.products[0];

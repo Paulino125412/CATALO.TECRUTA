@@ -866,6 +866,78 @@ test('findFirstUnnamedItem locates the 1-based index of the first item missing a
   assert.deepEqual(findFirstUnnamedItem([spaces]), { id: 'c', index: 1 });
 });
 
+test('company tagline defaults to Venta de productos tecnológicos, updates cleanly, and hides when cleared', async () => {
+  const {
+    DEFAULT_COMPANY_TAGLINE,
+    applySharedCompanySettings,
+    defaults,
+    extractSharedCompanyConfig,
+  } = await import('./catalog');
+  const { createDefaultCompany, resolveSalesNoteDefaults, sanitizeSaleNoteData } = await import(
+    './salesNote'
+  );
+
+  // Default company & settings expose default tagline
+  assert.equal(createDefaultCompany(['919147293'], 'tecruta.com').tagline, DEFAULT_COMPANY_TAGLINE);
+  assert.equal(extractSharedCompanyConfig(defaults).tagline, DEFAULT_COMPANY_TAGLINE);
+  assert.equal(resolveSalesNoteDefaults(defaults).company.tagline, DEFAULT_COMPANY_TAGLINE);
+
+  // Custom tagline saves and resolves properly
+  const withCustomTagline = applySharedCompanySettings(defaults, {
+    companyName: 'TECRUTA',
+    tagline: 'Accesorios y tecnología original',
+    ruc: '',
+    addressLine1: '',
+    website: 'tecruta.com',
+    email: '',
+    whatsapps: ['919147293'],
+    defaultSeller: '',
+    logo: '',
+  });
+  assert.equal(
+    extractSharedCompanyConfig(withCustomTagline).tagline,
+    'Accesorios y tecnología original'
+  );
+  assert.equal(
+    resolveSalesNoteDefaults(withCustomTagline).company.tagline,
+    'Accesorios y tecnología original'
+  );
+
+  // Intentionally cleared tagline stays empty (hidden on the note)
+  const withEmptyTagline = applySharedCompanySettings(withCustomTagline, {
+    companyName: 'TECRUTA',
+    tagline: '',
+    ruc: '',
+    addressLine1: '',
+    website: 'tecruta.com',
+    email: '',
+    whatsapps: ['919147293'],
+    defaultSeller: '',
+    logo: '',
+  });
+  assert.equal(extractSharedCompanyConfig(withEmptyTagline).tagline, '');
+  assert.equal(resolveSalesNoteDefaults(withEmptyTagline).company.tagline, '');
+
+  // Saved note sanitization preserves tagline cleanly and does not break legacy notes without tagline
+  const legacyNote = sanitizeSaleNoteData({
+    series: 'NV01',
+    correlative: 1,
+    company: { name: 'TECRUTA' },
+    items: [],
+    payments: [],
+  });
+  assert.equal(legacyNote?.company.tagline, undefined);
+
+  const noteWithTagline = sanitizeSaleNoteData({
+    series: 'NV01',
+    correlative: 2,
+    company: { name: 'TECRUTA', tagline: '  Venta de productos tecnológicos  ' },
+    items: [],
+    payments: [],
+  });
+  assert.equal(noteWithTagline?.company.tagline, 'Venta de productos tecnológicos');
+});
+
 
 
 

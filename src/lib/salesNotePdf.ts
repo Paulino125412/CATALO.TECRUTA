@@ -226,6 +226,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   const igv = note.showIgvBreakdown ? computeIgvBreakdown(totals.grandTotal) : null;
   const showHowToPay = shouldShowHowToPayBlock(note, totals, reconciliation);
 
+  const companyTagline = (note.company.tagline || '').trim();
   const companyRuc = note.company.ruc.trim();
   const companyAddress = note.company.addressLine1.trim();
   const companyWebsite = note.company.addressLine2.trim().toLowerCase();
@@ -330,7 +331,14 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   setFont(true, 14.2, charcoal);
   const companyLines = doc.splitTextToSize(companyDisplayName, infoMaxW);
   doc.text(companyLines, logoRightX, leftY);
-  leftY += companyLines.length * 5.2;
+  leftY += companyLines.length * 5.0;
+
+  if (companyTagline) {
+    setFont(false, 8.5, midGray);
+    const taglineLines = doc.splitTextToSize(companyTagline, infoMaxW);
+    doc.text(taglineLines, logoRightX, leftY);
+    leftY += taglineLines.length * 3.7 + 0.3;
+  }
 
   if (companyRuc) {
     setFont(true, 8.5, charcoal);
@@ -342,19 +350,20 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
   if (companyAddress) {
     const addrLines = doc.splitTextToSize(companyAddress, infoMaxW);
     doc.text(addrLines, logoRightX, leftY);
-    leftY += addrLines.length * 3.6 + 0.5;
+    leftY += addrLines.length * 3.6 + 0.4;
   }
 
-  const contactParts = [
-    companyPhone ? `WhatsApp: ${companyPhone}` : '',
-    companyEmail,
-    companyWebsite,
-  ].filter(Boolean);
+  const webEmailLine = [companyWebsite, companyEmail].filter(Boolean).join('  ·  ');
+  if (webEmailLine) {
+    const webLines = doc.splitTextToSize(webEmailLine, infoMaxW);
+    doc.text(webLines, logoRightX, leftY);
+    leftY += webLines.length * 3.6 + 0.3;
+  }
 
-  if (contactParts.length > 0) {
-    const contactLines = doc.splitTextToSize(contactParts.join('  ·  '), infoMaxW);
-    doc.text(contactLines, logoRightX, leftY);
-    leftY += contactLines.length * 3.6;
+  if (companyPhone) {
+    const phoneLines = doc.splitTextToSize(companyPhone, infoMaxW);
+    doc.text(phoneLines, logoRightX, leftY);
+    leftY += phoneLines.length * 3.6;
   }
 
   let y = Math.max(leftY, logoBottomY, boxY + boxTotalH) + 3.8;
@@ -945,10 +954,7 @@ export async function downloadSalesNotePdf(note: SaleNoteDocumentData): Promise<
 
   // Final Bottom Contact Line on Last Page
   drawRule(marginX, bottomLineY - 4.0, rightEdge, bottomLineY - 4.0, lightRule, 0.25);
-  const footerContactParts = [
-    companyPhone ? `WhatsApp: ${companyPhone}` : '',
-    companyWebsite,
-  ].filter(Boolean);
+  const footerContactParts = [companyWebsite, companyPhone].filter(Boolean);
 
   setFont(true, 7.6, charcoal);
   doc.text(companyDisplayName, marginX, bottomLineY);

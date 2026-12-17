@@ -103,6 +103,7 @@ export function SalesNoteDocument({ note, id }: Props) {
   const showHowToPay = shouldShowHowToPayBlock(note, totals, reconciliation);
 
   const companyDisplayName = note.company.name.trim() || 'TECRUTA';
+  const companyTagline = (note.company.tagline || '').trim();
   const companyRuc = note.company.ruc.trim();
   const companyAddress = note.company.addressLine1.trim();
   const companyWebsite = note.company.addressLine2.trim().toLowerCase();
@@ -155,16 +156,9 @@ export function SalesNoteDocument({ note, id }: Props) {
     };
   }, [whatsappUrl]);
 
-  const contactParts = [
-    companyPhone ? `WhatsApp: ${companyPhone}` : '',
-    companyEmail,
-    companyWebsite,
-  ].filter(Boolean);
+  const webEmailLine = [companyWebsite, companyEmail].filter(Boolean).join('  ·  ');
 
-  const footerContactParts = [
-    companyPhone ? `WhatsApp: ${companyPhone}` : '',
-    companyWebsite,
-  ].filter(Boolean);
+  const footerContactParts = [companyWebsite, companyPhone].filter(Boolean);
 
   const clientDisplayName = note.client.name.trim();
   const columns = useMemo(
@@ -328,7 +322,7 @@ export function SalesNoteDocument({ note, id }: Props) {
   );
 
   return (
-    <div id={id} className="space-y-4 print:space-y-0">
+    <div id={id} translate="no" className="notranslate space-y-4 print:space-y-0">
       {itemPages.map((pageItems, pageIdx) => {
         const isFirstPage = pageIdx === 0;
         const isLastPage = pageIdx === totalPages - 1;
@@ -364,6 +358,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                     <h2 className="text-[20px] font-bold tracking-[-0.02em] text-[#2B2B2B] uppercase leading-tight break-words">
                       {companyDisplayName}
                     </h2>
+                    {companyTagline && (
+                      <p className="text-[11px] font-medium text-[#6B6B6B] leading-snug break-words">
+                        {companyTagline}
+                      </p>
+                    )}
                     {companyRuc && (
                       <p className="text-[11px] font-semibold text-[#2B2B2B] font-mono tabular-nums">
                         RUC {companyRuc}
@@ -374,9 +373,14 @@ export function SalesNoteDocument({ note, id }: Props) {
                         {companyAddress}
                       </p>
                     )}
-                    {contactParts.length > 0 && (
+                    {webEmailLine && (
                       <p className="text-[10.5px] text-[#6B6B6B] leading-snug break-words">
-                        {contactParts.join('  ·  ')}
+                        {webEmailLine}
+                      </p>
+                    )}
+                    {companyPhone && (
+                      <p className="text-[10.5px] font-mono tabular-nums text-[#6B6B6B] leading-snug break-words">
+                        {companyPhone}
                       </p>
                     )}
                   </div>
@@ -524,8 +528,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                         <h3 className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-[#6B6B6B]">
                           INFORMACIÓN DE PAGO
                         </h3>
-                        <span className="text-[10px] font-mono tabular-nums text-[#6B6B6B]">
-                          {totals.totalUnits} {totals.totalUnits === 1 ? 'unidad' : 'unidades'}
+                        <span
+                          key={`units-${totals.totalUnits}`}
+                          className="text-[10px] font-mono tabular-nums text-[#6B6B6B]"
+                        >
+                          {`${totals.totalUnits} ${totals.totalUnits === 1 ? 'unidad' : 'unidades'}`}
                         </span>
                       </div>
 
@@ -548,13 +555,15 @@ export function SalesNoteDocument({ note, id }: Props) {
                                 <span className="font-semibold">{payment.method}</span>
                                 {payment.reference?.trim() ? (
                                   <span className="text-[#6B6B6B] text-[10px]">
-                                    {' '}
-                                    · Ref. {payment.reference.trim()}
+                                    {` · Ref. ${payment.reference.trim()}`}
                                   </span>
                                 ) : null}
                               </span>
-                              <span className="font-mono tabular-nums font-semibold text-[#2B2B2B] whitespace-nowrap shrink-0">
-                                S/ {formatAmount(payment.amount)}
+                              <span
+                                key={`pay-amt-${payment.id}-${payment.amount}`}
+                                className="font-mono tabular-nums font-semibold text-[#2B2B2B] whitespace-nowrap shrink-0"
+                              >
+                                {`S/ ${formatAmount(payment.amount)}`}
                               </span>
                             </li>
                           ))}
@@ -564,8 +573,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                       <div className="pt-1.5 border-t border-[#DDDDDD] space-y-1.5">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="text-[#6B6B6B]">Total recibido</span>
-                          <span className="font-mono tabular-nums font-bold text-[#2B2B2B]">
-                            S/ {formatAmount(totals.totalPaid)}
+                          <span
+                            key={`paid-${totals.totalPaid}`}
+                            className="font-mono tabular-nums font-bold text-[#2B2B2B]"
+                          >
+                            {`S/ ${formatAmount(totals.totalPaid)}`}
                           </span>
                         </div>
 
@@ -574,8 +586,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                             <span className="font-bold text-[#2B2B2B] text-[10.5px] uppercase tracking-[0.04em]">
                               Saldo pendiente
                             </span>
-                            <span className="font-mono tabular-nums font-bold text-[#2B2B2B]">
-                              S/ {formatAmount(reconciliation.balanceDue)}
+                            <span
+                              key={`due-${reconciliation.balanceDue}`}
+                              className="font-mono tabular-nums font-bold text-[#2B2B2B]"
+                            >
+                              {`S/ ${formatAmount(reconciliation.balanceDue)}`}
                             </span>
                           </div>
                         )}
@@ -583,8 +598,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                         {!note.autoSyncSinglePayment && reconciliation.state === 'change' && (
                           <div className="flex items-baseline justify-between gap-2 px-2.5 py-1.5 bg-[#F3F3F3] border border-[#DDDDDD] rounded-[3px]">
                             <span className="font-semibold text-[#6B6B6B] text-[10.5px]">Vuelto</span>
-                            <span className="font-mono tabular-nums font-bold text-[#2B2B2B]">
-                              S/ {formatAmount(reconciliation.changeAmount)}
+                            <span
+                              key={`change-${reconciliation.changeAmount}`}
+                              className="font-mono tabular-nums font-bold text-[#2B2B2B]"
+                            >
+                              {`S/ ${formatAmount(reconciliation.changeAmount)}`}
                             </span>
                           </div>
                         )}
@@ -614,16 +632,22 @@ export function SalesNoteDocument({ note, id }: Props) {
                     <div className="space-y-1.5 px-0.5">
                       <div className="flex items-baseline justify-between gap-2 text-[#6B6B6B]">
                         <span>Subtotal</span>
-                        <span className="font-mono tabular-nums font-semibold text-[#2B2B2B]">
-                          S/ {formatAmount(totals.subtotalGross)}
+                        <span
+                          key={`subtotal-${totals.subtotalGross}`}
+                          className="font-mono tabular-nums font-semibold text-[#2B2B2B]"
+                        >
+                          {`S/ ${formatAmount(totals.subtotalGross)}`}
                         </span>
                       </div>
 
                       {totals.totalDiscount > 0 && (
                         <div className="flex items-baseline justify-between gap-2 text-[#6B6B6B]">
                           <span>Descuentos</span>
-                          <span className="font-mono tabular-nums font-semibold text-[#2B2B2B]">
-                            - S/ {formatAmount(totals.totalDiscount)}
+                          <span
+                            key={`discount-${totals.totalDiscount}`}
+                            className="font-mono tabular-nums font-semibold text-[#2B2B2B]"
+                          >
+                            {`- S/ ${formatAmount(totals.totalDiscount)}`}
                           </span>
                         </div>
                       )}
@@ -632,14 +656,20 @@ export function SalesNoteDocument({ note, id }: Props) {
                         <div className="pt-1.5 mt-1.5 border-t border-[#DDDDDD] space-y-1.5">
                           <div className="flex items-baseline justify-between gap-2 text-[#6B6B6B]">
                             <span>Op. Gravada</span>
-                            <span className="font-mono tabular-nums font-semibold text-[#2B2B2B]">
-                              S/ {formatAmount(igv.taxableBase)}
+                            <span
+                              key={`igv-base-${igv.taxableBase}`}
+                              className="font-mono tabular-nums font-semibold text-[#2B2B2B]"
+                            >
+                              {`S/ ${formatAmount(igv.taxableBase)}`}
                             </span>
                           </div>
                           <div className="flex items-baseline justify-between gap-2 text-[#6B6B6B]">
                             <span>IGV (18%)</span>
-                            <span className="font-mono tabular-nums font-semibold text-[#2B2B2B]">
-                              S/ {formatAmount(igv.igvAmount)}
+                            <span
+                              key={`igv-amt-${igv.igvAmount}`}
+                              className="font-mono tabular-nums font-semibold text-[#2B2B2B]"
+                            >
+                              {`S/ ${formatAmount(igv.igvAmount)}`}
                             </span>
                           </div>
                         </div>
@@ -654,8 +684,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                       <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#2B2B2B]">
                         TOTAL
                       </span>
-                      <span className="text-[20px] font-bold font-mono tabular-nums tracking-tight text-[#2B2B2B] whitespace-nowrap">
-                        S/ {formatAmount(totals.grandTotal)}
+                      <span
+                        key={`total-${totals.grandTotal}`}
+                        className="text-[20px] font-bold font-mono tabular-nums tracking-tight text-[#2B2B2B] whitespace-nowrap"
+                      >
+                        {`S/ ${formatAmount(totals.grandTotal)}`}
                       </span>
                     </div>
                   </div>
@@ -672,8 +705,11 @@ export function SalesNoteDocument({ note, id }: Props) {
                         CÓMO PAGAR
                       </h3>
                       {pendingAmountToPay > 0 && (
-                        <span className="font-mono tabular-nums text-[11px] font-bold text-[#2B2B2B]">
-                          Saldo por cancelar: S/ {formatAmount(pendingAmountToPay)}
+                        <span
+                          key={`pending-${pendingAmountToPay}`}
+                          className="font-mono tabular-nums text-[11px] font-bold text-[#2B2B2B]"
+                        >
+                          {`Saldo por cancelar: S/ ${formatAmount(pendingAmountToPay)}`}
                         </span>
                       )}
                     </div>

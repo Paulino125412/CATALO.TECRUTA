@@ -174,8 +174,11 @@ export type PdfDesignSettings = {
   highlightWarranty: string;
 };
 
+export const DEFAULT_COMPANY_TAGLINE = 'Venta de productos tecnológicos';
+
 export type SalesNoteProfile = {
   companyName: string;
+  tagline?: string;
   ruc: string;
   addressLine1: string;
   addressLine2: string;
@@ -267,7 +270,7 @@ export const defaultPdfDesign: PdfDesignSettings = {
   coverBrandAccent: 'Ruta',
   coverBadge: 'TECNOLOGÍA PARA TU DÍA A DÍA',
   coverTitleLine1: 'CATÁLOGO',
-  coverTitleLine2: 'DISPONIBLES',
+  coverTitleLine2: 'Productos disponibles',
   coverSubtitleLine1: 'Modelos, colores y presentaciones',
   coverSubtitleHighlight: 'en un solo lugar.',
   coverDescription:
@@ -1375,8 +1378,12 @@ export function resolveEffectiveCoverCopy(
   const prodIds = Array.isArray(cfg.includedProductIds) ? cfg.includedProductIds : [];
   const auto = cfg.autoAdaptTitleByScope !== false;
 
-  const baseLine1 = cfg.coverTitleLine1 || 'CATÁLOGO';
-  const baseLine2 = cfg.coverTitleLine2 || 'DISPONIBLES';
+  const baseLine1 = (cfg.coverTitleLine1 || '').trim() || 'CATÁLOGO';
+  const rawLine2 = (cfg.coverTitleLine2 || '').trim();
+  const baseLine2 =
+    !rawLine2 || rawLine2.toUpperCase() === 'DISPONIBLES'
+      ? 'Productos disponibles'
+      : rawLine2;
   const baseBadge = cfg.coverBadge || 'TECNOLOGÍA PARA TU DÍA A DÍA';
   const baseDesc =
     cfg.coverDescription ||
@@ -1773,6 +1780,7 @@ export type SharedCompanyConfig = {
   email: string;
   whatsapps: string[];
   defaultSeller: string;
+  tagline?: string;
   logo?: string;
   yapePlin?: string;
   bankAccounts?: string;
@@ -1825,9 +1833,14 @@ export function extractSharedCompanyConfig(settings: Settings): SharedCompanyCon
     .trim()
     .replace(/^https?:\/\//i, '')
     .toLowerCase();
+  const tagline =
+    profile !== undefined && profile.tagline !== undefined
+      ? profile.tagline.trim()
+      : DEFAULT_COMPANY_TAGLINE;
 
   return {
     companyName: (profile?.companyName || 'TECRUTA').trim() || 'TECRUTA',
+    tagline,
     ruc: (profile?.ruc || '').trim(),
     addressLine1: (profile?.addressLine1 || '').trim(),
     website,
@@ -1853,6 +1866,12 @@ export function applySharedCompanySettings(
     input.logo !== undefined
       ? sanitizeCompanyLogo(input.logo)
       : sanitizeCompanyLogo(currentSettings.logo);
+  const tagline =
+    input.tagline !== undefined
+      ? input.tagline.trim()
+      : prevProfile?.tagline !== undefined
+        ? prevProfile.tagline.trim()
+        : DEFAULT_COMPANY_TAGLINE;
   const yapePlin =
     input.yapePlin !== undefined
       ? input.yapePlin.trim()
@@ -1868,6 +1887,7 @@ export function applySharedCompanySettings(
 
   const nextProfile: SalesNoteProfile = {
     companyName: input.companyName.trim() || 'TECRUTA',
+    tagline,
     ruc: input.ruc.trim(),
     addressLine1: input.addressLine1.trim(),
     addressLine2: cleanedWebsite ? cleanedWebsite.toUpperCase() : '',

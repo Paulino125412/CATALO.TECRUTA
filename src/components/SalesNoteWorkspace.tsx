@@ -569,6 +569,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       const currentDefaults = resolveSalesNoteDefaults(data.settings);
       return {
         companyName: currentDefaults.company.name.trim() || 'TECRUTA',
+        tagline: (currentDefaults.company.tagline || '').trim(),
         ruc: currentDefaults.company.ruc.trim(),
         addressLine1: currentDefaults.company.addressLine1.trim(),
         addressLine2: currentDefaults.company.addressLine2.trim(),
@@ -2831,16 +2832,21 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           className="no-print fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur border-t border-[#DDDDDD] shadow-[0_-4px_16px_rgba(43,43,43,0.06)]"
         >
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-            <div className="min-w-0">
+            <div translate="no" className="notranslate min-w-0">
               <p className="text-[11px] font-semibold text-[#6B6B6B] leading-none">
-                Total · {totals.totalUnits} {totals.totalUnits === 1 ? 'ud.' : 'uds.'} ·{' '}
-                <span className="font-bold text-[#2B2B2B]">{statusDisplayLabel}</span>
+                <span key={`bar-units-${totals.totalUnits}`}>
+                  {`Total · ${totals.totalUnits} ${totals.totalUnits === 1 ? 'ud.' : 'uds.'} · `}
+                </span>
+                <span key={`bar-status-${statusDisplayLabel}`} className="font-bold text-[#2B2B2B]">
+                  {statusDisplayLabel}
+                </span>
               </p>
               <p
+                key={`bar-total-${totals.grandTotal}`}
                 data-testid="bottom-bar-total"
                 className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#2B2B2B] leading-tight mt-0.5 truncate"
               >
-                S/ {formatAmount(totals.grandTotal)}
+                {`S/ ${formatAmount(totals.grandTotal)}`}
               </p>
             </div>
 

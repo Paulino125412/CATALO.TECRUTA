@@ -1,4 +1,5 @@
 import {
+  DEFAULT_COMPANY_TAGLINE,
   type Product,
   type SalesNoteProfile,
   type Settings,
@@ -27,6 +28,7 @@ export type PaymentMethod =
 
 export type SaleNoteCompany = {
   name: string;
+  tagline?: string;
   ruc: string;
   addressLine1: string;
   addressLine2: string;
@@ -212,6 +214,7 @@ export function createDefaultCompany(
 
   return {
     name: 'TECRUTA',
+    tagline: DEFAULT_COMPANY_TAGLINE,
     ruc: '',
     addressLine1: '',
     addressLine2: cleanWeb,
@@ -464,6 +467,10 @@ export function loadSavedCompany(
     const resolvedLogo = safeLogo || sanitizeCompanyLogo(parsed.logo);
     return {
       name: (parsed.name || fallback.name).trim() || 'TECRUTA',
+      tagline:
+        typeof parsed.tagline === 'string'
+          ? parsed.tagline.trim()
+          : DEFAULT_COMPANY_TAGLINE,
       ruc: (parsed.ruc || '').trim(),
       addressLine1: cleanLegacyPlaceholder(parsed.addressLine1, LEGACY_PLACEHOLDER_ADDRESSES),
       addressLine2: (parsed.addressLine2 ?? fallback.addressLine2).trim(),
@@ -502,6 +509,8 @@ export function resolveSalesNoteDefaults(
   if (savedProfile) {
     const resolvedWebsite =
       savedProfile.addressLine2 !== undefined ? savedProfile.addressLine2.trim() : normalizedWebsiteUpper;
+    const resolvedTagline =
+      savedProfile.tagline !== undefined ? savedProfile.tagline.trim() : DEFAULT_COMPANY_TAGLINE;
     const resolvedYapePlin = (savedProfile.yapePlin || '').trim();
     const resolvedBankAccounts = (savedProfile.bankAccounts || '').trim();
     const resolvedWarrantyText = (savedProfile.warrantyText || '').trim();
@@ -509,6 +518,7 @@ export function resolveSalesNoteDefaults(
     return {
       company: {
         name: savedProfile.companyName || 'TECRUTA',
+        tagline: resolvedTagline,
         ruc: savedProfile.ruc || '',
         addressLine1: savedProfile.addressLine1 || '',
         addressLine2: resolvedWebsite,
@@ -664,6 +674,8 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
   const fallbackDates = getLimaDateAndTime();
 
   const sanitizedLogo = sanitizeCompanyLogo(rawCompany.logo);
+  const hasTaglineField = typeof rawCompany.tagline === 'string';
+  const sanitizedTagline = hasTaglineField ? capString(rawCompany.tagline, 120) : undefined;
   const sanitizedYapePlin = capString(rawCompany.yapePlin, 300);
   const sanitizedBankAccounts = capString(rawCompany.bankAccounts, 600);
   const sanitizedWarrantyText = capString(rawCompany.warrantyText, 500);
@@ -673,6 +685,7 @@ export function sanitizeSaleNoteData(raw: unknown): SaleNoteDocumentData | null 
     correlative,
     company: {
       name: capString(rawCompany.name, 140) || 'TECRUTA',
+      ...(sanitizedTagline !== undefined ? { tagline: sanitizedTagline } : {}),
       ruc: capString(rawCompany.ruc, 30),
       addressLine1: capString(rawCompany.addressLine1, 200),
       addressLine2: capString(rawCompany.addressLine2, 200),

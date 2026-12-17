@@ -135,7 +135,7 @@ export default function App() {
           prevFetchedAt !== merged.fetchedAt
         ) {
           showToast(
-            'Catálogo actualizado automáticamente desde el servidor compartido (sin gastar consulta API).',
+            'Catálogo actualizado automáticamente desde el servidor compartido.',
             'success'
           );
         }
@@ -244,7 +244,7 @@ export default function App() {
         }
       }
     } catch (e) {
-      showToast((e as Error).message || 'Error al sincronizar con la API.', 'error');
+      showToast((e as Error).message || 'Error al actualizar el catálogo.', 'error');
     } finally {
       setSyncing(false);
     }
@@ -386,7 +386,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              Estudio PDF / PNG
+              Catálogo PDF / PNG
             </button>
             <button
               type="button"
@@ -397,7 +397,7 @@ export default function App() {
                   : 'border-transparent text-slate-600 hover:text-slate-950 font-medium'
               }`}
             >
-              Inventario API
+              Inventario
             </button>
             <button
               type="button"
@@ -416,7 +416,7 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <span
               data-testid="header-catalog-metrics"
-              title={`${catalogMetrics.inStockCards} fichas agrupadas (${catalogMetrics.inStockSkus} SKUs en stock de ${catalogMetrics.totalSkus} en API; ${catalogMetrics.outOfStockSkus} agotados). Última sincronización: ${new Date(
+              title={`${catalogMetrics.inStockCards} fichas agrupadas (${catalogMetrics.inStockSkus} SKUs en stock de ${catalogMetrics.totalSkus} en total; ${catalogMetrics.outOfStockSkus} agotados). Última sincronización: ${new Date(
                 data.fetchedAt
               ).toLocaleString('es-PE', {
                 dateStyle: 'short',
@@ -451,13 +451,16 @@ export default function App() {
               type="button"
               onClick={handleManualSync}
               disabled={syncing}
+              aria-label="Actualizar catálogo"
               className="inline-flex items-center gap-1.5 h-9 px-3.5 text-xs font-semibold text-white bg-[#0752CE] hover:bg-[#0645B0] disabled:opacity-60 rounded-lg shadow-xs transition-colors whitespace-nowrap"
             >
               <RefreshCw
                 className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`}
               />
-              <span>{syncing ? 'Sincronizando…' : 'Sincronizar'}</span>
-              {!syncing && <span className="hidden sm:inline">API</span>}
+              <span className="sm:hidden">{syncing ? 'Actualizando…' : 'Actualizar'}</span>
+              <span className="hidden sm:inline">
+                {syncing ? 'Actualizando…' : 'Actualizar catálogo'}
+              </span>
             </button>
           </div>
         </div>
@@ -533,7 +536,7 @@ export default function App() {
               Tec<span className="text-[#0752CE]">Ruta</span>
             </span>
             <span aria-hidden="true" className="text-slate-300">·</span>
-            <span>Panel Interno · Estudio PDF / PNG y Nota de Venta</span>
+            <span>Panel Interno · Catálogo PDF / PNG y Nota de Venta</span>
           </div>
           <a
             href="https://www.tecruta.com"
