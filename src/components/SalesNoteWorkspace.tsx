@@ -52,6 +52,8 @@ import { SalesNoteProductsSection } from './salesNote/SalesNoteProductsSection';
 import { SalesNoteClientSection } from './salesNote/SalesNoteClientSection';
 import { SalesNotePaymentSection } from './salesNote/SalesNotePaymentSection';
 import { SalesNoteBottomBar } from './salesNote/SalesNoteBottomBar';
+import { Button } from './ui/Button';
+import { Badge } from './ui/Badge';
 
 type Props = {
   data: Catalog;
@@ -1197,98 +1199,102 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
 
   return (
     <div
-      className={`bg-[#F3F3F3] text-[#2B2B2B] -mx-4 sm:-mx-6 px-4 sm:px-6 pt-5 ${
+      className={`bg-white text-[#0F172A] -mx-4 sm:-mx-6 px-4 sm:px-6 pt-5 ${
         activeSubTab === 'editor' ? 'pb-28' : 'pb-8'
-      } rounded-2xl border border-[#DDDDDD] space-y-5 print:bg-white print:border-0 print:p-0 print:m-0`}
+      } rounded-2xl border border-[#E2E8F0] space-y-5 shadow-sm print:bg-white print:border-0 print:p-0 print:m-0`}
     >
-      {/* Top Soft-Monochrome Toolbar */}
-      <section className="no-print space-y-2.5 pb-3.5 border-b border-[#DDDDDD]">
-        <div className="flex flex-wrap items-start sm:items-center justify-between gap-2.5">
+      {/* Top TecRuta Toolbar */}
+      <section className="no-print space-y-3 pb-4 border-b border-[#E2E8F0]">
+        <div className="flex flex-wrap items-start sm:items-center justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-display font-bold tracking-tight text-[#2B2B2B] leading-tight">
+            <h1 className="text-lg sm:text-2xl font-display font-bold tracking-tight text-[#0F172A] leading-tight">
               Nota de Venta
             </h1>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6B6B6B] mt-0.5">
-              <span className="font-mono tabular-nums font-bold text-[#2B2B2B]">{docNumber}</span>
-              <span aria-hidden="true" className="text-[#DDDDDD]">|</span>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#64748B] mt-1">
+              <span className="font-mono tabular-nums font-bold text-[#0F172A]">{docNumber}</span>
+              <span aria-hidden="true" className="text-slate-300">|</span>
               <span className="font-mono tabular-nums">
                 {formatNoteDateDisplay(note.issueDateTime)}
               </span>
-              <span aria-hidden="true" className="text-[#DDDDDD]">|</span>
-              <span
-                data-testid="toolbar-status-badge"
-                className={`px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded border ${
-                  isAnnulled
-                    ? 'bg-[#F3F3F3] text-[#6B6B6B] border-[#DDDDDD] line-through'
-                    : 'bg-white text-[#2B2B2B] border-[#BFBFBF]'
-                }`}
-              >
-                {statusDisplayLabel}
-              </span>
+              <span aria-hidden="true" className="text-slate-300">|</span>
+              <div data-testid="toolbar-status-badge">
+                {isAnnulled ? (
+                  <Badge variant="danger" className="line-through">
+                    {statusDisplayLabel}
+                  </Badge>
+                ) : (
+                  <Badge variant="primary">{statusDisplayLabel}</Badge>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {confirmingNewNote ? (
               <div
                 role="alertdialog"
                 aria-label="Confirmar nueva nota"
                 data-testid="new-note-confirm-bar"
-                className="inline-flex flex-wrap items-center gap-2 min-h-9 px-2.5 py-1 bg-white border border-[#2B2B2B] rounded-lg text-xs"
+                className="inline-flex flex-wrap items-center gap-2 px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-xl text-xs"
               >
-                <span className="font-semibold text-[#2B2B2B] whitespace-nowrap">
+                <span className="font-semibold text-[#0F172A] whitespace-nowrap">
                   ¿Limpiar nota actual?
                 </span>
                 <div className="inline-flex items-center gap-1.5">
-                  <button
+                  <Button
                     type="button"
+                    variant="primary"
                     onClick={executeNewNote}
-                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#2B2B2B] hover:bg-[#404040] rounded-md transition-colors whitespace-nowrap"
+                    className="h-8 px-3 text-xs"
                   >
                     Sí, nueva nota
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="secondary"
                     onClick={() => setConfirmingNewNote(false)}
-                    className="h-7 px-2.5 text-[11px] font-semibold text-[#6B6B6B] bg-[#F3F3F3] border border-[#DDDDDD] hover:border-[#2B2B2B] hover:text-[#2B2B2B] rounded-md transition-colors whitespace-nowrap"
+                    className="h-8 px-3 text-xs bg-white"
                   >
                     Cancelar
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
                 onClick={handleRequestNewNote}
-                className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
+                leftIcon={<FilePlus2 className="w-4 h-4 text-[#0752CE]" />}
+                className="text-xs h-10 px-3.5"
               >
-                <FilePlus2 className="w-3.5 h-3.5 text-[#6B6B6B]" />
-                <span>Nueva Nota</span>
-              </button>
+                Nueva Nota
+              </Button>
             )}
 
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => void persistCurrentNoteToServer()}
               disabled={savingNote || note.items.length === 0}
-              className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] disabled:opacity-45 rounded-lg transition-colors whitespace-nowrap"
+              isLoading={savingNote}
+              leftIcon={<Save className="w-4 h-4 text-[#0752CE]" />}
+              className="text-xs h-10 px-3.5"
             >
-              <Save className="w-3.5 h-3.5 text-[#6B6B6B]" />
-              <span>{savingNote ? 'Guardando…' : editingNoteId ? 'Actualizar' : 'Guardar'}</span>
-            </button>
+              {savingNote ? 'Guardando…' : editingNoteId ? 'Actualizar' : 'Guardar'}
+            </Button>
           </div>
         </div>
 
         {/* Sub-navigation: Editor vs Saved Archive + Mobile Vista A4 Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex bg-white border border-[#DDDDDD] rounded-lg p-0.5 gap-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="inline-flex bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-1 gap-1">
             <button
               type="button"
               onClick={() => setActiveSubTab('editor')}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 activeSubTab === 'editor'
-                  ? 'bg-[#2B2B2B] text-white'
-                  : 'text-[#6B6B6B] hover:text-[#2B2B2B]'
+                  ? 'bg-[#0752CE] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <Pencil className="w-3.5 h-3.5" />
@@ -1297,19 +1303,19 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
             <button
               type="button"
               onClick={() => setActiveSubTab('saved')}
-              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
                 activeSubTab === 'saved'
-                  ? 'bg-[#2B2B2B] text-white'
-                  : 'text-[#6B6B6B] hover:text-[#2B2B2B]'
+                  ? 'bg-[#0752CE] text-white shadow-sm'
+                  : 'text-[#64748B] hover:text-[#0F172A]'
               }`}
             >
               <Archive className="w-3.5 h-3.5" />
               <span>Guardadas</span>
               <span
-                className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded ${
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded-md ${
                   activeSubTab === 'saved'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#F3F3F3] text-[#2B2B2B]'
+                    ? 'bg-white/25 text-white'
+                    : 'bg-slate-200 text-[#0F172A]'
                 }`}
               >
                 {savedNotes.length}
@@ -1318,14 +1324,14 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
           </div>
 
           {activeSubTab === 'editor' && (
-            <div className="xl:hidden inline-flex bg-white border border-[#DDDDDD] rounded-lg p-0.5 gap-0.5">
+            <div className="xl:hidden inline-flex bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-1 gap-1">
               <button
                 type="button"
                 onClick={() => setMobileView('editor')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                className={`inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   mobileView === 'editor'
-                    ? 'bg-[#2B2B2B] text-white'
-                    : 'text-[#6B6B6B] hover:text-[#2B2B2B]'
+                    ? 'bg-[#0752CE] text-white shadow-sm'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
@@ -1334,10 +1340,10 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               <button
                 type="button"
                 onClick={() => setMobileView('preview')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                className={`inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold rounded-lg transition-colors ${
                   mobileView === 'preview'
-                    ? 'bg-[#2B2B2B] text-white'
-                    : 'text-[#6B6B6B] hover:text-[#2B2B2B]'
+                    ? 'bg-[#0752CE] text-white shadow-sm'
+                    : 'text-[#64748B] hover:text-[#0F172A]'
                 }`}
               >
                 <Eye className="w-3.5 h-3.5" />

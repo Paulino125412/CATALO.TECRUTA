@@ -5,6 +5,8 @@ import {
   type SaleNoteClient,
   type SaleNoteDocumentData,
 } from '../../lib/salesNote';
+import { InputField, SelectField } from '../ui/Field';
+import { Button } from '../ui/Button';
 import { SmartNumberInput } from './SmartNumberInput';
 
 export type SalesNoteClientSectionProps = {
@@ -51,20 +53,20 @@ export function SalesNoteClientSection({
   return (
     <section
       aria-label="2. Cliente"
-      className="bg-white border border-[#DDDDDD] rounded-xl p-4 sm:p-5 space-y-3.5"
+      className="bg-white border border-[#CBD5E1] rounded-2xl p-4 sm:p-6 space-y-4 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="w-6 h-6 rounded-md bg-[#2B2B2B] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-md bg-[#0752CE] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
             2
           </span>
-          <h2 className="text-sm font-bold text-[#2B2B2B]">Cliente</h2>
+          <h2 className="text-sm font-bold text-[#0F172A]">Cliente</h2>
         </div>
 
         <button
           type="button"
           onClick={() => onUpdateClient({ name: 'CLIENTES VARIOS' })}
-          className="text-xs font-semibold text-[#6B6B6B] hover:text-[#2B2B2B] underline"
+          className="text-xs font-semibold text-[#0752CE] hover:underline"
         >
           Clientes Varios
         </button>
@@ -72,15 +74,9 @@ export function SalesNoteClientSection({
 
       {/* Essential Visible Field: Client Name with recent suggestions */}
       <div ref={clientContainerRef} className="relative">
-        <label
-          htmlFor="sales-note-client-name"
-          className="block text-xs font-semibold text-[#6B6B6B] mb-1.5"
-        >
-          Nombre del cliente
-        </label>
-        <input
+        <InputField
           id="sales-note-client-name"
-          type="text"
+          label="Nombre del cliente"
           value={client.name}
           onFocus={() => {
             if (clientSuggestions.length > 0) onClientDropdownOpenChange(true);
@@ -90,17 +86,16 @@ export function SalesNoteClientSection({
             onClientDropdownOpenChange(true);
           }}
           placeholder="Nombre o razón social (opcional)"
-          className="w-full h-11 px-3.5 text-sm bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] placeholder:text-[#6B6B6B]/70 focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
         />
 
         {clientDropdownOpen && clientSuggestions.length > 0 && (
           <div
             role="listbox"
             aria-label="Clientes frecuentes"
-            className="absolute z-20 mt-1 w-full bg-white border border-[#DDDDDD] rounded-xl shadow-[0_10px_24px_rgba(43,43,43,0.12)] max-h-56 overflow-y-auto divide-y divide-[#F3F3F3]"
+            className="absolute z-20 mt-1 w-full bg-white border border-[#CBD5E1] rounded-xl shadow-[0_10px_24px_rgba(15,23,42,0.12)] max-h-56 overflow-y-auto divide-y divide-slate-100"
           >
-            <div className="px-3 py-1.5 bg-[#F3F3F3] text-[10px] font-bold uppercase tracking-wider text-[#6B6B6B] flex items-center gap-1.5">
-              <UserCheck className="w-3.5 h-3.5" />
+            <div className="px-3 py-2 bg-[#F8FAFC] text-[10px] font-bold uppercase tracking-wider text-[#64748B] flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-[#0752CE]" />
               <span>Clientes recientes</span>
             </div>
             {clientSuggestions.map((s) => (
@@ -108,17 +103,17 @@ export function SalesNoteClientSection({
                 key={s.name}
                 type="button"
                 onClick={() => onApplyClientSuggestion(s)}
-                className="w-full text-left px-3.5 py-2.5 hover:bg-[#F3F3F3] transition-colors flex items-center justify-between gap-2"
+                className="w-full text-left px-3.5 py-2.5 hover:bg-blue-50/50 transition-colors flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#2B2B2B] truncate">{s.name}</p>
+                  <p className="text-xs font-bold text-[#0F172A] truncate">{s.name}</p>
                   {(s.docNumber || s.phone) && (
-                    <p className="text-[11px] font-mono text-[#6B6B6B] truncate">
+                    <p className="text-[11px] font-mono text-[#64748B] truncate">
                       {[s.docNumber, s.phone].filter(Boolean).join(' · ')}
                     </p>
                   )}
                 </div>
-                <span className="shrink-0 text-[10px] font-mono text-[#6B6B6B] bg-[#F3F3F3] border border-[#DDDDDD] px-1.5 py-0.5 rounded">
+                <span className="shrink-0 text-[10px] font-mono text-[#0752CE] bg-blue-50 border border-blue-200 px-2 py-0.5 rounded font-medium">
                   {s.notesCount} {s.notesCount === 1 ? 'nota' : 'notas'}
                 </span>
               </button>
@@ -127,14 +122,14 @@ export function SalesNoteClientSection({
         )}
       </div>
 
-      {/* Collapsible "Más opciones" for Client & Document details (collapsed by default) */}
+      {/* Collapsible "Más opciones" for Client & Document details */}
       <div className="pt-1">
         <button
           type="button"
           aria-expanded={clientMoreOpen}
           data-testid="client-more-options-toggle"
           onClick={onToggleClientMore}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B6B6B] hover:text-[#2B2B2B] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0752CE] hover:underline transition-colors"
         >
           {clientMoreOpen ? (
             <ChevronUp className="w-4 h-4" />
@@ -147,7 +142,7 @@ export function SalesNoteClientSection({
               : 'Más opciones (DNI/RUC, teléfono, dirección, fechas, serie, vendedor)'}
           </span>
           {!clientMoreOpen && extraClientFilledCount > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#F3F3F3] text-[#2B2B2B] border border-[#DDDDDD] rounded">
+            <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-blue-50 text-[#0752CE] border border-blue-200 rounded-full">
               {extraClientFilledCount}
             </span>
           )}
@@ -156,88 +151,69 @@ export function SalesNoteClientSection({
         {clientMoreOpen && (
           <div
             data-testid="client-more-options-panel"
-            className="mt-3 pt-3 border-t border-[#DDDDDD] space-y-3"
+            className="mt-3 pt-3 border-t border-[#E2E8F0] space-y-3.5"
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
                 <label
                   htmlFor="sales-note-client-doc"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
+                  className="block text-xs font-semibold text-[#334155] mb-1.5"
                 >
                   DNI / RUC
                 </label>
-                <div className="flex gap-1.5">
-                  <select
+                <div className="flex gap-2">
+                  <SelectField
                     aria-label="Tipo de documento"
                     value={client.docLabel}
                     onChange={(e) => onUpdateClient({ docLabel: e.target.value })}
-                    className="w-24 h-10 px-2 text-xs font-semibold bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                    className="w-28"
                   >
                     <option value="DNI / RUC">DNI/RUC</option>
                     <option value="DNI">DNI</option>
                     <option value="RUC">RUC</option>
                     <option value="CE">CE</option>
-                  </select>
-                  <input
+                  </SelectField>
+                  <InputField
                     id="sales-note-client-doc"
                     type="text"
                     inputMode="numeric"
                     value={client.docNumber}
                     onChange={(e) => onUpdateClient({ docNumber: e.target.value })}
                     placeholder="Número"
-                    className="flex-1 min-w-0 h-10 px-3 text-sm font-mono bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                    className="font-mono"
                   />
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="sales-note-client-phone"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Teléfono / WhatsApp
-                </label>
-                <input
-                  id="sales-note-client-phone"
-                  type="tel"
-                  inputMode="tel"
-                  value={client.phone}
-                  onChange={(e) => onUpdateClient({ phone: e.target.value })}
-                  placeholder="Ej. 999 888 777"
-                  className="w-full h-10 px-3 text-sm font-mono bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
-                />
-              </div>
+              <InputField
+                id="sales-note-client-phone"
+                label="Teléfono / WhatsApp"
+                type="tel"
+                inputMode="tel"
+                value={client.phone}
+                onChange={(e) => onUpdateClient({ phone: e.target.value })}
+                placeholder="Ej. 999 888 777"
+                className="font-mono"
+              />
 
               <div className="sm:col-span-2">
-                <label
-                  htmlFor="sales-note-client-address"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Dirección
-                </label>
-                <input
+                <InputField
                   id="sales-note-client-address"
+                  label="Dirección"
                   type="text"
                   value={client.address}
                   onChange={(e) => onUpdateClient({ address: e.target.value })}
                   placeholder="Dirección de entrega o fiscal (opcional)"
-                  className="w-full h-10 px-3 text-sm bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
                 />
               </div>
             </div>
 
             {/* Document Metadata: Series, Correlative, Dates, Seller */}
-            <div className="pt-2.5 border-t border-[#F3F3F3] grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+            <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-12 gap-3">
               <div className="col-span-1 sm:col-span-3">
-                <label
-                  htmlFor="sales-note-series"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Serie
-                </label>
-                <input
+                <InputField
                   id="sales-note-series"
-                  type="text"
+                  label="Serie"
                   maxLength={8}
                   value={series}
                   onChange={(e) =>
@@ -245,14 +221,14 @@ export function SalesNoteClientSection({
                       series: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
                     })
                   }
-                  className="w-full h-10 px-2.5 text-sm font-mono font-bold uppercase bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                  className="font-mono font-bold uppercase text-center"
                 />
               </div>
 
               <div className="col-span-1 sm:col-span-3">
                 <label
                   htmlFor="sales-note-correlative"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
+                  className="block text-xs font-semibold text-[#334155] mb-1.5"
                 >
                   Correlativo
                 </label>
@@ -264,56 +240,40 @@ export function SalesNoteClientSection({
                   integer
                   ariaLabel="Número correlativo"
                   onValueChange={(next) => onUpdateNoteMeta({ correlative: next })}
-                  className="w-full h-10 px-2.5 text-sm font-mono font-bold bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono font-bold bg-white border border-[#94A3B8] rounded-lg text-[#0F172A] focus:border-[#0752CE] focus:ring-2 focus:ring-[#0752CE]/25 focus:outline-none"
                 />
               </div>
 
               <div className="col-span-2 sm:col-span-6">
-                <label
-                  htmlFor="sales-note-seller"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Vendedor
-                </label>
-                <input
+                <InputField
                   id="sales-note-seller"
+                  label="Vendedor"
                   type="text"
                   value={seller}
                   onChange={(e) => onUpdateNoteMeta({ seller: e.target.value })}
                   placeholder="Nombre del vendedor"
-                  className="w-full h-10 px-3 text-sm bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
                 />
               </div>
 
               <div className="col-span-1 sm:col-span-6">
-                <label
-                  htmlFor="sales-note-issue-date"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Fecha de emisión
-                </label>
-                <input
+                <InputField
                   id="sales-note-issue-date"
+                  label="Fecha de emisión"
                   type="text"
                   value={issueDateTime}
                   onChange={(e) => onUpdateNoteMeta({ issueDateTime: e.target.value })}
-                  className="w-full h-10 px-3 text-xs font-mono bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                  className="font-mono text-xs"
                 />
               </div>
 
               <div className="col-span-1 sm:col-span-6">
-                <label
-                  htmlFor="sales-note-due-date"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Fecha de vencimiento
-                </label>
-                <input
+                <InputField
                   id="sales-note-due-date"
+                  label="Fecha de vencimiento"
                   type="date"
                   value={dueDate}
                   onChange={(e) => onUpdateNoteMeta({ dueDate: e.target.value })}
-                  className="w-full h-10 px-3 text-xs font-mono bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:bg-white focus:outline-none focus:border-[#2B2B2B]"
+                  className="font-mono text-xs"
                 />
               </div>
             </div>

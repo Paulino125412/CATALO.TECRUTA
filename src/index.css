@@ -5,11 +5,22 @@
     --font-display: 'Outfit', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+
+    /* TecRuta Design System Tokens */
+    --tr-primary: #0752CE;
+    --tr-primary-hover: #0643A7;
+    --tr-primary-light: #EFF6FF;
+    --tr-editable-border: #94A3B8;
+    --tr-editable-bg: #FFFFFF;
+    --tr-readonly-bg: #F8FAFC;
+    --tr-readonly-border: #E2E8F0;
+    --tr-text-main: #0F172A;
+    --tr-text-muted: #64748B;
   }
 
   body {
     font-family: var(--font-sans);
-    color: #0F172A;
+    color: var(--tr-text-main);
     background-color: #F6F8FB;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
@@ -31,7 +42,7 @@
 
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: #0752CE;
+    accent-color: var(--tr-primary);
   }
 
   button:focus-visible,

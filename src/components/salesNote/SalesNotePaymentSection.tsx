@@ -1,3 +1,4 @@
+import React from 'react';
 import { Ban, ChevronDown, ChevronUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import {
   formatAmount,
@@ -10,6 +11,10 @@ import {
   type PaymentReconciliation,
   type SaleNotePayment,
 } from '../../lib/salesNote';
+import { InputField, SelectField, TextareaField } from '../ui/Field';
+import { Button } from '../ui/Button';
+import { CheckboxField } from '../ui/Checkbox';
+import { Badge } from '../ui/Badge';
 import { SmartNumberInput } from './SmartNumberInput';
 
 export type SalesNotePaymentSectionProps = {
@@ -73,36 +78,37 @@ export function SalesNotePaymentSection({
   onSetConfirmingAnnul,
   onToggleAnnul,
 }: SalesNotePaymentSectionProps) {
+  const totalReceived = effectivePayments.reduce((acc, p) => acc + (p.amount || 0), 0);
+
   return (
     <section
       aria-label="3. Pago"
-      className="bg-white border border-[#DDDDDD] rounded-xl p-4 sm:p-5 space-y-4"
+      className="bg-white border border-[#CBD5E1] rounded-2xl p-4 sm:p-6 space-y-4 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
-          <span className="w-6 h-6 rounded-md bg-[#2B2B2B] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
+          <span className="w-6 h-6 rounded-md bg-[#0752CE] text-white text-xs font-mono font-bold flex items-center justify-center shrink-0">
             3
           </span>
-          <h2 className="text-sm font-bold text-[#2B2B2B]">Pago</h2>
+          <h2 className="text-sm font-bold text-[#0F172A]">Pago</h2>
         </div>
 
-        {/* Auto-calculated Status Indicator (read-only) */}
-        <div
-          data-testid="auto-status-indicator"
-          className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded border ${
-            isAnnulled
-              ? 'bg-[#F3F3F3] text-[#6B6B6B] border-[#DDDDDD] line-through'
-              : 'bg-[#F3F3F3] text-[#2B2B2B] border-[#9E9E9E]'
-          }`}
-        >
-          <span>Estado: {statusDisplayLabel}</span>
+        {/* Auto-calculated Status Indicator (read-only badge) */}
+        <div data-testid="auto-status-indicator">
+          {isAnnulled ? (
+            <Badge variant="danger" className="line-through">
+              Estado: {statusDisplayLabel}
+            </Badge>
+          ) : (
+            <Badge variant="primary">Estado: {statusDisplayLabel}</Badge>
+          )}
         </div>
       </div>
 
-      {/* Essential Visible Field: Payment Method 1-tap grid */}
+      {/* Essential Visible Field: Payment Method grid */}
       <div>
-        <p className="text-xs font-semibold text-[#6B6B6B] mb-2">Método de pago</p>
-        <div className="grid grid-cols-3 gap-2">
+        <p className="text-xs font-semibold text-[#334155] mb-2">Método de pago</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {PAYMENT_METHODS.map((method) => {
             const active = activePaymentMethod === method;
             return (
@@ -110,10 +116,10 @@ export function SalesNotePaymentSection({
                 key={method}
                 type="button"
                 onClick={() => onSelectPaymentMethod(method)}
-                className={`h-11 px-2 text-xs font-semibold rounded-lg border transition-colors ${
+                className={`h-11 px-3 text-xs font-semibold rounded-xl border transition-all flex items-center justify-center ${
                   active
-                    ? 'bg-[#2B2B2B] text-white border-[#2B2B2B]'
-                    : 'bg-white text-[#2B2B2B] border-[#DDDDDD] hover:border-[#2B2B2B]'
+                    ? 'bg-blue-50/60 border-2 border-[#0752CE] text-[#0752CE] shadow-sm'
+                    : 'bg-white border-[#CBD5E1] text-[#334155] hover:border-[#0752CE]'
                 }`}
               >
                 {method}
@@ -123,116 +129,105 @@ export function SalesNotePaymentSection({
         </div>
       </div>
 
-      {/* Fast Payment Received Mode (Pagado completo vs Monto distinto / Pendiente) */}
+      {/* Fast Payment Received Mode */}
       {!isSplitPayment && (
-        <div className="space-y-2.5 pt-1">
+        <div className="space-y-3 pt-1">
           <div className="grid grid-cols-2 gap-2">
-            <button
+            <Button
               type="button"
+              variant={isSingleAutoPaid ? 'primary' : 'secondary'}
               onClick={onSetFullPaid}
-              className={`h-10 px-3 text-xs font-semibold rounded-lg border transition-colors ${
-                isSingleAutoPaid
-                  ? 'bg-[#F3F3F3] text-[#2B2B2B] border-[#2B2B2B]'
-                  : 'bg-white text-[#6B6B6B] border-[#DDDDDD] hover:border-[#2B2B2B]'
-              }`}
+              className="text-xs h-11"
             >
               Pagado completo
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              onClick={() => {
-                if (isSingleAutoPaid) {
-                  onSetCustomPaidAmount(0);
-                }
-              }}
-              className={`h-10 px-3 text-xs font-semibold rounded-lg border transition-colors ${
-                !isSingleAutoPaid
-                  ? 'bg-[#F3F3F3] text-[#2B2B2B] border-[#2B2B2B]'
-                  : 'bg-white text-[#6B6B6B] border-[#DDDDDD] hover:border-[#2B2B2B]'
-              }`}
+              variant={!isSingleAutoPaid ? 'primary' : 'secondary'}
+              onClick={() => onSetCustomPaidAmount(Math.max(0, totals.grandTotal - 10))}
+              className="text-xs h-11"
             >
               Parcial o pendiente
-            </button>
+            </Button>
           </div>
 
           {!isSingleAutoPaid && (
-            <div className="p-3 rounded-xl bg-[#F3F3F3] border border-[#DDDDDD] flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex-1 min-w-[150px]">
-                <label
-                  htmlFor="sales-note-paid-amount"
-                  className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-                >
-                  Monto recibido (S/)
-                </label>
-                <SmartNumberInput
-                  id="sales-note-paid-amount"
-                  value={effectivePayments[0]?.amount ?? 0}
-                  min={0}
-                  max={9999999}
-                  ariaLabel="Monto recibido"
-                  onValueChange={(next) => onSetCustomPaidAmount(next)}
-                  className="w-full h-10 px-3 text-sm font-mono font-bold bg-white border border-[#DDDDDD] rounded-lg text-[#2B2B2B] focus:outline-none focus:border-[#2B2B2B]"
-                />
-              </div>
-
-              <div className="flex items-center gap-1.5 self-end">
+            <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#334155]">Monto efectivamente recibido</span>
                 <button
                   type="button"
-                  onClick={() => onSetCustomPaidAmount(0)}
-                  className="h-10 px-3 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg whitespace-nowrap"
+                  onClick={onSyncPaymentToTotal}
+                  className="text-[11px] font-semibold text-[#0752CE] hover:underline flex items-center gap-1"
                 >
-                  S/ 0 (Pendiente)
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Sincronizar total (S/ {formatAmount(totals.grandTotal)})</span>
                 </button>
+              </div>
+              <div className="flex items-center gap-2">
+                <SmartNumberInput
+                  value={effectivePayments[0]?.amount ?? 0}
+                  min={0}
+                  max={999_999}
+                  ariaLabel="Monto recibido"
+                  onValueChange={(next) => onSetCustomPaidAmount(next)}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono font-bold bg-white border border-[#94A3B8] rounded-lg text-[#0F172A] focus:border-[#0752CE] focus:ring-2 focus:ring-[#0752CE]/25 focus:outline-none"
+                />
+                <span className="text-xs font-semibold text-[#64748B]">SOLES</span>
               </div>
             </div>
           )}
         </div>
       )}
 
-      {/* Live Payment Reconciliation Strip (only when partial/pending/change/split) */}
-      {(!isSingleAutoPaid || isSplitPayment) && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 bg-[#F3F3F3] border border-[#DDDDDD] rounded-xl text-xs">
-          <span className="text-[#6B6B6B]">
+      {/* Reconciliation strip */}
+      <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs space-y-0.5">
+          <p className="text-[#64748B]">
+            Total nota:{' '}
+            <strong className="font-mono text-[#0F172A]">S/ {formatAmount(totals.grandTotal)}</strong>
+          </p>
+          <p className="text-[#64748B]">
             Recibido:{' '}
-            <strong className="font-mono text-[#2B2B2B]">
-              S/ {formatAmount(totals.totalPaid)}
+            <strong className="font-mono text-[#0F172A]">
+              S/ {formatAmount(totalReceived)}
             </strong>
-          </span>
-          {reconciliation.state === 'due' ? (
-            <span className="font-mono font-bold text-[#2B2B2B]">
+          </p>
+        </div>
+        <div className="text-right">
+          {reconciliation.state === 'exact' && (
+            <Badge variant="success">Cubierto al 100%</Badge>
+          )}
+          {reconciliation.state === 'due' && (
+            <Badge variant="warning">
               Saldo pendiente: S/ {formatAmount(reconciliation.balanceDue)}
-            </span>
-          ) : reconciliation.state === 'change' ? (
-            <span className="font-mono font-bold text-[#2B2B2B]">
-              Vuelto: S/ {formatAmount(reconciliation.changeAmount)}
-            </span>
-          ) : (
-            <span className="font-semibold text-[#2B2B2B]">Cubierto completo</span>
+            </Badge>
+          )}
+          {reconciliation.state === 'change' && (
+            <Badge variant="primary">
+              Vuelto / Exceso: S/ {formatAmount(reconciliation.changeAmount)}
+            </Badge>
           )}
         </div>
-      )}
+      </div>
 
-      {/* Collapsible "Más opciones" for Payment (IGV, Split Payment, Condition, Notes, Annul) */}
+      {/* Collapsible "Más opciones de pago" */}
       <div className="pt-1">
         <button
           type="button"
           aria-expanded={paymentMoreOpen}
           data-testid="payment-more-options-toggle"
           onClick={onTogglePaymentMore}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B6B6B] hover:text-[#2B2B2B] transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0752CE] hover:underline transition-colors"
         >
-          {paymentMoreOpen ? (
-            <ChevronUp className="w-4 h-4" />
-          ) : (
-            <ChevronDown className="w-4 h-4" />
-          )}
+          {paymentMoreOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           <span>
             {paymentMoreOpen
               ? 'Ocultar opciones de pago'
-              : 'Más opciones (dividir pago, IGV, condición, observaciones, anular)'}
+              : 'Más opciones (Condición, pagos divididos, IGV, observaciones)'}
           </span>
           {!paymentMoreOpen && extraPaymentFilledCount > 0 && (
-            <span className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[#F3F3F3] text-[#2B2B2B] border border-[#DDDDDD] rounded">
+            <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-blue-50 text-[#0752CE] border border-blue-200 rounded-full">
               {extraPaymentFilledCount}
             </span>
           )}
@@ -241,213 +236,171 @@ export function SalesNotePaymentSection({
         {paymentMoreOpen && (
           <div
             data-testid="payment-more-options-panel"
-            className="mt-3 pt-3 border-t border-[#DDDDDD] space-y-4"
+            className="mt-3 pt-3 border-t border-[#E2E8F0] space-y-4"
           >
-            {/* Condición de pago */}
             <div>
-              <p className="text-[11px] font-semibold text-[#6B6B6B] mb-1.5">Condición de pago</p>
+              <label className="block text-xs font-semibold text-[#334155] mb-2">
+                Condición de pago
+              </label>
               <div className="grid grid-cols-3 gap-2">
-                {PAYMENT_CONDITIONS.map((cond: PaymentCondition) => {
+                {PAYMENT_CONDITIONS.map((cond) => {
                   const active = paymentCondition === cond;
                   return (
-                    <button
+                    <Button
                       key={cond}
                       type="button"
+                      variant={active ? 'primary' : 'secondary'}
                       onClick={() => onSetPaymentCondition(cond)}
-                      className={`h-9 text-xs font-semibold rounded-lg border transition-colors ${
-                        active
-                          ? 'bg-[#2B2B2B] text-white border-[#2B2B2B]'
-                          : 'bg-white text-[#6B6B6B] border-[#DDDDDD] hover:border-[#2B2B2B]'
-                      }`}
+                      className="text-xs h-10"
                     >
                       {cond}
-                    </button>
+                    </Button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Dividir pago y referencias */}
-            <div className="space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold text-[#6B6B6B]">Pagos y referencias</p>
-                <div className="flex items-center gap-2">
-                  {reconciliation.state === 'due' && (
-                    <button
-                      type="button"
-                      onClick={onSyncPaymentToTotal}
-                      className="text-[11px] font-semibold text-[#2B2B2B] underline"
-                    >
-                      Completar saldo
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onAddPaymentLine}
-                    className="inline-flex items-center gap-1 h-8 px-2.5 text-[11px] font-semibold text-[#2B2B2B] bg-[#F3F3F3] border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg"
-                  >
-                    <Plus className="w-3 h-3" />
-                    <span>Dividir pago</span>
-                  </button>
-                </div>
+            {/* Split Payments List */}
+            <div className="space-y-3 pt-2 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[#334155]">Pagos y referencias</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={onAddPaymentLine}
+                  leftIcon={<Plus className="w-3.5 h-3.5" />}
+                  className="text-xs h-9 px-3"
+                >
+                  Dividir pago
+                </Button>
               </div>
 
-              <div className="space-y-2">
-                {effectivePayments.map((payment) => (
-                  <div
-                    key={payment.id}
-                    className="grid grid-cols-12 gap-2 items-center bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg p-2"
-                  >
-                    <select
-                      aria-label="Método de pago de la línea"
-                      value={payment.method}
-                      onChange={(e) =>
-                        onUpdatePayment(payment.id, {
-                          method: e.target.value as PaymentMethod,
-                        })
-                      }
-                      className="col-span-5 sm:col-span-4 h-9 px-2 text-xs font-semibold bg-white border border-[#DDDDDD] rounded-md text-[#2B2B2B]"
-                    >
-                      {PAYMENT_METHODS.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-
-                    <SmartNumberInput
-                      value={payment.amount}
-                      min={0}
-                      max={9999999}
-                      ariaLabel="Monto de esta línea de pago"
-                      onValueChange={(next) => onUpdatePayment(payment.id, { amount: next })}
-                      className="col-span-5 sm:col-span-3 h-9 px-2 text-right text-xs font-mono font-bold bg-white border border-[#DDDDDD] rounded-md text-[#2B2B2B]"
-                    />
-
-                    <input
-                      type="text"
-                      value={payment.reference || ''}
-                      onChange={(e) => onUpdatePayment(payment.id, { reference: e.target.value })}
-                      placeholder="N° operación"
-                      aria-label="Referencia u operación"
-                      className="col-span-10 sm:col-span-4 h-9 px-2 text-xs bg-white border border-[#DDDDDD] rounded-md text-[#2B2B2B]"
-                    />
-
-                    {effectivePayments.length > 1 ? (
+              {effectivePayments.map((p, idx) => (
+                <div key={p.id} className="bg-slate-50 border border-[#E2E8F0] rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#64748B] uppercase">
+                      Pago #{idx + 1}
+                    </span>
+                    {effectivePayments.length > 1 && (
                       <button
                         type="button"
-                        aria-label="Eliminar línea de pago"
-                        onClick={() => onRemovePaymentLine(payment.id)}
-                        className="col-span-2 sm:col-span-1 h-9 flex items-center justify-center text-[#6B6B6B] hover:text-[#2B2B2B]"
+                        onClick={() => onRemovePaymentLine(p.id)}
+                        className="text-rose-600 hover:text-rose-700 p-1"
+                        title="Eliminar línea de pago"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
-                    ) : (
-                      <div className="hidden sm:block sm:col-span-1" />
                     )}
                   </div>
-                ))}
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-4">
+                      <SelectField
+                        aria-label={`Método pago #${idx + 1}`}
+                        value={p.method}
+                        onChange={(e) => onUpdatePayment(p.id, { method: e.target.value as PaymentMethod })}
+                      >
+                        {PAYMENT_METHODS.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </SelectField>
+                    </div>
+                    <div className="sm:col-span-4">
+                      <SmartNumberInput
+                        value={p.amount}
+                        min={0}
+                        max={999_999}
+                        ariaLabel={`Monto pago #${idx + 1}`}
+                        onValueChange={(next) => onUpdatePayment(p.id, { amount: next })}
+                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm font-mono font-bold bg-white border border-[#94A3B8] rounded-lg text-[#0F172A] focus:border-[#0752CE] focus:ring-2 focus:ring-[#0752CE]/25 focus:outline-none"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <InputField
+                        type="text"
+                        value={p.reference || ''}
+                        onChange={(e) => onUpdatePayment(p.id, { reference: e.target.value })}
+                        placeholder="N° operación / referencia"
+                      />
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
 
-            {/* IGV 18% Toggle */}
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg">
-              <div>
-                <p className="text-xs font-semibold text-[#2B2B2B]">
-                  Mostrar desglose de IGV (18%)
-                </p>
-                {igvPreview ? (
-                  <p className="text-[11px] font-mono text-[#6B6B6B] mt-0.5">
-                    Op. Gravada: S/ {formatAmount(igvPreview.taxableBase)} · IGV: S/{' '}
-                    {formatAmount(igvPreview.igvAmount)}
+            {/* IGV Breakdown Toggle */}
+            <div className="pt-2 border-t border-slate-100">
+              <CheckboxField
+                checked={showIgvBreakdown}
+                onChange={onToggleIgv}
+                label="Mostrar desglose de IGV (18%) en nota e impresiones"
+                description="Calcula automáticamente la operación gravada y el impuesto"
+              />
+              {showIgvBreakdown && igvPreview && (
+                <div className="mt-2 p-3 bg-blue-50/50 border border-blue-200 rounded-xl text-xs space-y-1 text-[#334155]">
+                  <p className="flex justify-between">
+                    <span>Op. Gravada:</span>
+                    <strong className="font-mono">S/ {formatAmount(igvPreview.taxableBase)}</strong>
                   </p>
-                ) : (
-                  <p className="text-[11px] text-[#6B6B6B]">
-                    Incluye Op. Gravada e IGV en el resumen del PDF
+                  <p className="flex justify-between">
+                    <span>IGV (18%):</span>
+                    <strong className="font-mono">S/ {formatAmount(igvPreview.igvAmount)}</strong>
                   </p>
-                )}
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                <input
-                  type="checkbox"
-                  checked={Boolean(showIgvBreakdown)}
-                  onChange={(e) => onToggleIgv(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-10 h-6 bg-[#DDDDDD] peer-checked:bg-[#2B2B2B] rounded-full transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:after:translate-x-4" />
-              </label>
+                </div>
+              )}
             </div>
 
-            {/* Observaciones */}
-            <div>
-              <label
-                htmlFor="sales-note-observations"
-                className="block text-[11px] font-semibold text-[#6B6B6B] mb-1"
-              >
-                Observaciones
-              </label>
-              <textarea
-                id="sales-note-observations"
-                rows={2}
+            {/* Observations / Notes */}
+            <div className="pt-2 border-t border-slate-100">
+              <TextareaField
+                label="Observaciones o notas adicionales"
                 value={notes}
                 onChange={(e) => onNotesChange(e.target.value)}
-                placeholder="Notas de entrega, horario, comentarios (opcional)…"
-                className="w-full px-3 py-2 text-sm bg-[#F3F3F3] border border-[#DDDDDD] rounded-lg text-[#2B2B2B] placeholder:text-[#6B6B6B]/70 focus:bg-white focus:outline-none focus:border-[#2B2B2B] resize-y"
+                placeholder="Instrucciones de entrega, garantía, garantías, etc."
+                hint="Aparecerá en la sección inferior de la nota"
               />
             </div>
 
-            {/* Separate "Anular nota" Action */}
-            <div className="pt-3 border-t border-[#DDDDDD] flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-[#2B2B2B]">
-                  {isAnnulled ? 'Esta nota está marcada como ANULADA' : 'Anular nota de venta'}
-                </p>
-                <p className="text-[11px] text-[#6B6B6B]">
-                  {isAnnulled
-                    ? 'Puedes reactivarla y volverá al estado calculado según lo pagado.'
-                    : 'Acción aparte para anular el comprobante sin borrarlo del historial.'}
-                </p>
-              </div>
-
-              {isAnnulled ? (
-                <button
-                  type="button"
-                  data-testid="reactivate-note-btn"
-                  onClick={() => onToggleAnnul(false)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#2B2B2B] hover:bg-[#F3F3F3] rounded-lg transition-colors whitespace-nowrap"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Quitar anulación</span>
-                </button>
-              ) : confirmingAnnul ? (
-                <div className="inline-flex items-center gap-1.5 bg-[#F3F3F3] border border-[#2B2B2B] rounded-lg px-2.5 py-1.5">
-                  <span className="text-xs font-semibold text-[#2B2B2B]">¿Anular?</span>
-                  <button
-                    type="button"
-                    data-testid="confirm-annul-btn"
-                    onClick={() => onToggleAnnul(true)}
-                    className="h-7 px-2.5 text-[11px] font-semibold text-white bg-[#2B2B2B] hover:bg-[#404040] rounded-md"
-                  >
-                    Sí, anular
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onSetConfirmingAnnul(false)}
-                    className="h-7 px-2 text-[11px] font-semibold text-[#6B6B6B] bg-white border border-[#DDDDDD] rounded-md"
-                  >
-                    Cancelar
-                  </button>
+            {/* Annul Note Action */}
+            <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
+              {confirmingAnnul ? (
+                <div className="flex items-center gap-2 w-full justify-between bg-rose-50 border border-rose-200 p-3 rounded-xl">
+                  <span className="text-xs font-semibold text-rose-800">
+                    ¿Seguro que deseas {isAnnulled ? 'reactivar' : 'anular'} esta nota?
+                  </span>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      variant="danger"
+                      onClick={() => {
+                        onToggleAnnul(!isAnnulled);
+                        onSetConfirmingAnnul(false);
+                      }}
+                      className="text-xs h-9 px-3"
+                    >
+                      Sí, {isAnnulled ? 'reactivar' : 'anular'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => onSetConfirmingAnnul(false)}
+                      className="text-xs h-9 px-3 bg-white"
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
                 </div>
               ) : (
-                <button
+                <Button
                   type="button"
-                  data-testid="annul-note-btn"
+                  variant="danger"
                   onClick={() => onSetConfirmingAnnul(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-semibold text-[#6B6B6B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] hover:text-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
+                  leftIcon={<Ban className="w-4 h-4" />}
+                  className="text-xs h-10"
                 >
-                  <Ban className="w-3.5 h-3.5" />
-                  <span>Anular nota</span>
-                </button>
+                  {isAnnulled ? 'Reactivar Nota' : 'Anular Nota'}
+                </Button>
               )}
             </div>
           </div>
