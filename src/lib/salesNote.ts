@@ -1336,17 +1336,77 @@ export function parseImportedSalesNotes(rawText: string, filename = ''): ParsedN
   return { notes: sortSavedNotesNewestFirst(notes), skipped, format: 'csv' };
 }
 
+export function formatDuplicateNoteNumberMessage(
+  series: string,
+  correlative: number
+): string {
+  const docNumber = formatCorrelative(series, correlative);
+  return `Ya existe la nota ${docNumber}. Usa el siguiente número.`;
+}
+
+export function findDuplicateNoteNumber(
+  notes: SavedSaleNote[],
+  series: string,
+  correlative: number,
+  excludeId?: string | null
+): SavedSaleNote | null {
+  const targetDoc = formatCorrelative(series, correlative);
+  for (const existing of notes) {
+    if (excludeId && existing.id === excludeId) continue;
+    if (formatCorrelative(existing.data.series, existing.data.correlative) === targetDoc) {
+      return existing;
+    }
+  }
+  return null;
+}
+
+export function validateUniqueNoteNumber(
+  notes: SavedSaleNote[],
+  candidate: { id?: string | null; series: string; correlative: number }
+):
+  | { ok: true; docNumber: string }
+  | { ok: false; docNumber: string; error: string; conflict: SavedSaleNote } {
+  const docNumber = formatCorrelative(candidate.series, candidate.correlative);
+  const conflict = findDuplicateNoteNumber(
+    notes,
+    candidate.series,
+    candidate.correlative,
+    candidate.id
+  );
+  if (conflict) {
+    return {
+      ok: false,
+      docNumber,
+      error: formatDuplicateNoteNumberMessage(candidate.series, candidate.correlative),
+      conflict,
+    };
+  }
+  return { ok: true, docNumber };
+}
+
 export function mergeImportedSavedNotes(
   existing: SavedSaleNote[],
   incoming: SavedSaleNote[]
-): { merged: SavedSaleNote[]; added: number; updated: number } {
+): { merged: SavedSaleNote[]; added: number; updated: number; duplicateSkipped: number } {
   const byId = new Map<string, SavedSaleNote>();
   for (const n of existing) {
     byId.set(n.id, n);
   }
   let added = 0;
   let updated = 0;
+  let duplicateSkipped = 0;
+
   for (const note of incoming) {
+    const check = validateUniqueNoteNumber(Array.from(byId.values()), {
+      id: note.id,
+      series: note.data.series,
+      correlative: note.data.correlative,
+    });
+    if (!check.ok) {
+      duplicateSkipped += 1;
+      continue;
+    }
+
     if (byId.has(note.id)) {
       updated += 1;
     } else {
@@ -1358,6 +1418,7 @@ export function mergeImportedSavedNotes(
     merged: sortSavedNotesNewestFirst(Array.from(byId.values())),
     added,
     updated,
+    duplicateSkipped,
   };
 }
 

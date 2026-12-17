@@ -430,7 +430,7 @@ export function SavedSalesNotesPanel({
                           </button>
                         </div>
                       ) : (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                           <button
                             type="button"
                             onClick={() => onEditNote(entry)}
@@ -447,7 +447,7 @@ export function SavedSalesNotesPanel({
                             onClick={() => onDownloadNotePdf(entry)}
                             aria-label={`Descargar PDF ${docNumber}`}
                             title="Descargar PDF de esta nota"
-                            className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
                           >
                             <Download className="w-3.5 h-3.5 text-[#6B6B6B]" />
                             <span>PDF</span>
@@ -459,9 +459,10 @@ export function SavedSalesNotesPanel({
                             onClick={() => onDuplicateNote(entry)}
                             aria-label={`Duplicar ${docNumber}`}
                             title="Duplicar como nueva nota con el siguiente correlativo"
-                            className="p-2 text-[#6B6B6B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] hover:text-[#2B2B2B] rounded-lg transition-colors"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-[#2B2B2B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] rounded-lg transition-colors whitespace-nowrap"
                           >
-                            <Copy className="w-3.5 h-3.5" />
+                            <Copy className="w-3.5 h-3.5 text-[#6B6B6B]" />
+                            <span>Duplicar</span>
                           </button>
 
                           <button
@@ -470,9 +471,10 @@ export function SavedSalesNotesPanel({
                             onClick={() => setPendingDeleteId(entry.id)}
                             aria-label={`Eliminar ${docNumber}`}
                             title="Eliminar esta nota guardada"
-                            className="p-2 text-[#6B6B6B] bg-white border border-[#DDDDDD] hover:border-[#2B2B2B] hover:text-[#2B2B2B] rounded-lg transition-colors"
+                            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-semibold text-rose-700 bg-rose-50/75 border border-rose-200 hover:bg-rose-100 hover:border-rose-300 rounded-lg transition-colors whitespace-nowrap"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
+                            <span>Eliminar</span>
                           </button>
                         </div>
                       )}

@@ -56,6 +56,7 @@ import {
   findFirstUnnamedItem,
   formatAmount,
   formatCorrelative,
+  formatDuplicateNoteNumberMessage,
   formatNoteDateDisplay,
   formatSaleNoteStatusLabel,
   getLimaDateAndTime,
@@ -312,6 +313,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
   const hasInitializedCorrelativeRef = useRef(false);
   const savingLockRef = useRef(false);
   const editingNoteIdRef = useRef<string | null>(null);
+  const lastPersistConflictRef = useRef<string>('');
 
   useEffect(() => {
     editingNoteIdRef.current = editingNoteId;
@@ -916,6 +918,7 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       return null;
     }
 
+    lastPersistConflictRef.current = '';
     savingLockRef.current = true;
     setSavingNote(true);
     try {
@@ -932,6 +935,13 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
 
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 409) {
+          const conflictMsg =
+            errBody.error || formatDuplicateNoteNumberMessage(note.series, note.correlative);
+          lastPersistConflictRef.current = conflictMsg;
+          onNotify(conflictMsg, 'error');
+          return null;
+        }
         throw new Error(errBody.error || 'No se pudo almacenar la nota en el servidor.');
       }
 
@@ -1230,6 +1240,8 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
       let nextList: SavedSaleNote[];
       let added = 0;
       let updated = 0;
+      let duplicateSkipped = 0;
+      let serverRejected = false;
 
       try {
         const res = await fetch('/api/sales-notes/import', {
@@ -1239,24 +1251,28 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         });
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          serverRejected = true;
           throw new Error(errBody.error || 'El servidor rechazó el archivo de respaldo.');
         }
         const payload = (await res.json()) as {
           notes: SavedSaleNote[];
           added: number;
           updated: number;
+          duplicateSkipped?: number;
         };
         nextList = payload.notes;
         added = payload.added;
         updated = payload.updated;
+        duplicateSkipped = payload.duplicateSkipped ?? 0;
       } catch (serverErr) {
+        if (serverRejected) {
+          throw serverErr;
+        }
         const fallback = mergeImportedSavedNotes(savedNotes, parsed.notes);
         nextList = fallback.merged;
         added = fallback.added;
         updated = fallback.updated;
-        if (serverErr instanceof Error && serverErr.message.includes('rechazó')) {
-          throw serverErr;
-        }
+        duplicateSkipped = fallback.duplicateSkipped;
       }
 
       setSavedNotes(nextList);
@@ -1267,13 +1283,17 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
         return nextCorr !== prev.correlative ? { ...prev, correlative: nextCorr } : prev;
       });
 
-      const parts: string[] = [];
-      if (added > 0) parts.push(`${added} nueva${added === 1 ? '' : 's'}`);
-      if (updated > 0) parts.push(`${updated} actualizada${updated === 1 ? '' : 's'}`);
-      if (parsed.skipped > 0) parts.push(`${parsed.skipped} omitida${parsed.skipped === 1 ? '' : 's'}`);
+      const parts: string[] = [
+        `${added} agregada${added === 1 ? '' : 's'}`,
+        `${updated} actualizada${updated === 1 ? '' : 's'}`,
+        `${duplicateSkipped} omitida${duplicateSkipped === 1 ? '' : 's'} por número repetido`,
+      ];
+      if (parsed.skipped > 0) {
+        parts.push(`${parsed.skipped} inválida${parsed.skipped === 1 ? '' : 's'}`);
+      }
 
       onNotify(
-        `Respaldo ${parsed.format.toUpperCase()} importado (${parts.join(', ') || 'sin cambios'}).`,
+        `Respaldo ${parsed.format.toUpperCase()} importado (${parts.join(', ')}).`,
         'success'
       );
     } catch (e) {
@@ -1326,6 +1346,9 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
     setExportingPdf(true);
     try {
       await persistCurrentNoteToServer({ silent: true });
+      if (lastPersistConflictRef.current) {
+        return;
+      }
       const fileName = await downloadSalesNotePdf(note);
       onNotify(`Nota guardada y PDF "${fileName}" descargado con éxito.`, 'success');
     } catch (e) {

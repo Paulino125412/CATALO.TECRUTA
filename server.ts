@@ -17,6 +17,7 @@ import {
   sanitizeSaleNoteData,
   sanitizeSavedSaleNote,
   sortSavedNotesNewestFirst,
+  validateUniqueNoteNumber,
   type SavedSaleNote,
 } from './src/lib/salesNote.ts';
 import {
@@ -360,6 +361,16 @@ async function startServer() {
         ? body.id
         : `sn_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
+      const uniqueCheck = validateUniqueNoteNumber(notes, {
+        id,
+        series: sanitizedData.series,
+        correlative: sanitizedData.correlative,
+      });
+      if (!uniqueCheck.ok) {
+        res.status(409).json({ error: uniqueCheck.error, docNumber: uniqueCheck.docNumber });
+        return;
+      }
+
       const existing = notes.find((n) => n.id === id);
       const saved: SavedSaleNote = {
         id,
@@ -396,6 +407,16 @@ async function startServer() {
       }
 
       const notes = loadSalesNotesStore();
+      const uniqueCheck = validateUniqueNoteNumber(notes, {
+        id,
+        series: sanitizedData.series,
+        correlative: sanitizedData.correlative,
+      });
+      if (!uniqueCheck.ok) {
+        res.status(409).json({ error: uniqueCheck.error, docNumber: uniqueCheck.docNumber });
+        return;
+      }
+
       const existing = notes.find((n) => n.id === id);
       const nowIso = new Date().toISOString();
       const updated: SavedSaleNote = {
@@ -482,11 +503,14 @@ async function startServer() {
         return;
       }
 
-      const { merged, added, updated } = mergeImportedSavedNotes(existing, sanitizedIncoming);
+      const { merged, added, updated, duplicateSkipped } = mergeImportedSavedNotes(
+        existing,
+        sanitizedIncoming
+      );
       saveSalesNotesStore(merged);
 
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ notes: merged, added, updated, skipped });
+      res.json({ notes: merged, added, updated, skipped, duplicateSkipped });
     } catch (e) {
       res.status(400).json({ error: (e as Error).message || 'No se pudo importar el respaldo.' });
     }

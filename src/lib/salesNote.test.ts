@@ -938,6 +938,165 @@ test('company tagline defaults to Venta de productos tecnológicos, updates clea
   assert.equal(noteWithTagline?.company.tagline, 'Venta de productos tecnológicos');
 });
 
+test('guardar repetido: validateUniqueNoteNumber rejects a different note ID using an existing series and correlative', async () => {
+  const { createDefaultClient, createDefaultCompany, validateUniqueNoteNumber } = await import(
+    './salesNote'
+  );
+
+  const existing = [
+    {
+      id: 'sn_original_2',
+      createdAt: '2026-12-16T10:00:00.000Z',
+      updatedAt: '2026-12-16T10:00:00.000Z',
+      data: {
+        series: 'NV01',
+        correlative: 2,
+        company: createDefaultCompany(['919147293'], 'tecruta.com'),
+        client: createDefaultClient(),
+        issueDateTime: '2026-12-16 / 10:00:00',
+        dueDate: '2026-12-16',
+        seller: '',
+        items: [],
+        paymentCondition: 'Contado' as const,
+        payments: [{ id: 'p1', method: 'Yape' as const, amount: 0 }],
+        autoSyncSinglePayment: true,
+        notes: '',
+      },
+    },
+  ];
+
+  // Different ID (or new note with lowercase/untrimmed series) collides with NV01-00000002
+  const duplicateResult = validateUniqueNoteNumber(existing, {
+    id: 'sn_other_99',
+    series: 'nv01',
+    correlative: 2,
+  });
+  assert.equal(duplicateResult.ok, false);
+  if (!duplicateResult.ok) {
+    assert.equal(duplicateResult.docNumber, 'NV01-00000002');
+    assert.equal(
+      duplicateResult.error,
+      'Ya existe la nota NV01-00000002. Usa el siguiente número.'
+    );
+    assert.equal(duplicateResult.conflict.id, 'sn_original_2');
+  }
+
+  // Distinct correlative passes cleanly
+  const nextResult = validateUniqueNoteNumber(existing, {
+    id: 'sn_other_99',
+    series: 'NV01',
+    correlative: 3,
+  });
+  assert.equal(nextResult.ok, true);
+  assert.equal(nextResult.docNumber, 'NV01-00000003');
+});
+
+test('actualizar misma nota: validateUniqueNoteNumber allows re-saving the same note ID and flags legacy duplicates only on save', async () => {
+  const { createDefaultClient, createDefaultCompany, validateUniqueNoteNumber } = await import(
+    './salesNote'
+  );
+
+  const makeEntry = (id: string, correlative: number) => ({
+    id,
+    createdAt: '2026-12-16T10:00:00.000Z',
+    updatedAt: '2026-12-16T10:00:00.000Z',
+    data: {
+      series: 'NV01',
+      correlative,
+      company: createDefaultCompany(['919147293'], 'tecruta.com'),
+      client: createDefaultClient(),
+      issueDateTime: '2026-12-16 / 10:00:00',
+      dueDate: '2026-12-16',
+      seller: '',
+      items: [],
+      paymentCondition: 'Contado' as const,
+      payments: [{ id: 'p1', method: 'Yape' as const, amount: 0 }],
+      autoSyncSinglePayment: true,
+      notes: '',
+    },
+  });
+
+  // Updating the sole owner (same ID) is allowed
+  const singleArchive = [makeEntry('sn_1', 1), makeEntry('sn_2', 2)];
+  const updateSame = validateUniqueNoteNumber(singleArchive, {
+    id: 'sn_2',
+    series: 'NV01',
+    correlative: 2,
+  });
+  assert.equal(updateSame.ok, true);
+  assert.equal(updateSame.docNumber, 'NV01-00000002');
+
+  // If legacy duplicates exist on disk, they remain untouched until user tries to save again
+  const legacyArchive = [makeEntry('sn_old_a', 5), makeEntry('sn_old_b', 5)];
+  const saveLegacy = validateUniqueNoteNumber(legacyArchive, {
+    id: 'sn_old_a',
+    series: 'NV01',
+    correlative: 5,
+  });
+  assert.equal(saveLegacy.ok, false);
+  if (!saveLegacy.ok) {
+    assert.equal(
+      saveLegacy.error,
+      'Ya existe la nota NV01-00000005. Usa el siguiente número.'
+    );
+  }
+});
+
+test('importar con repetidos: mergeImportedSavedNotes skips duplicate numbers from different IDs and counts duplicateSkipped', async () => {
+  const { createDefaultClient, createDefaultCompany, mergeImportedSavedNotes } = await import(
+    './salesNote'
+  );
+
+  const makeEntry = (id: string, correlative: number, clientName: string) => ({
+    id,
+    createdAt: '2026-12-16T10:00:00.000Z',
+    updatedAt: '2026-12-16T10:00:00.000Z',
+    data: {
+      series: 'NV01',
+      correlative,
+      company: createDefaultCompany(['919147293'], 'tecruta.com'),
+      client: { ...createDefaultClient(), name: clientName },
+      issueDateTime: '2026-12-16 / 10:00:00',
+      dueDate: '2026-12-16',
+      seller: '',
+      items: [],
+      paymentCondition: 'Contado' as const,
+      payments: [{ id: 'p1', method: 'Yape' as const, amount: 0 }],
+      autoSyncSinglePayment: true,
+      notes: '',
+    },
+  });
+
+  const existing = [
+    makeEntry('sn_keep_1', 1, 'Cliente 1'),
+    makeEntry('sn_keep_2', 2, 'Cliente 2'),
+  ];
+
+  const incoming = [
+    // Same ID as existing #2 -> updates cleanly
+    makeEntry('sn_keep_2', 2, 'Cliente 2 Editado'),
+    // Different ID colliding with existing #1 -> skipped as duplicateSkipped
+    makeEntry('sn_dup_against_existing', 1, 'Intruso 1'),
+    // New unique #3 -> added
+    makeEntry('sn_new_3', 3, 'Cliente 3'),
+    // Another entry colliding within the same import batch against #3 -> skipped as duplicateSkipped
+    makeEntry('sn_dup_within_batch', 3, 'Intruso 3'),
+  ];
+
+  const result = mergeImportedSavedNotes(existing, incoming);
+  assert.equal(result.added, 1);
+  assert.equal(result.updated, 1);
+  assert.equal(result.duplicateSkipped, 2);
+  assert.equal(result.merged.length, 3);
+  assert.equal(
+    result.merged.find((n) => n.id === 'sn_keep_2')?.data.client.name,
+    'Cliente 2 Editado'
+  );
+  assert.equal(result.merged.some((n) => n.id === 'sn_dup_against_existing'), false);
+  assert.equal(result.merged.some((n) => n.id === 'sn_dup_within_batch'), false);
+});
+
+
 
 
 
