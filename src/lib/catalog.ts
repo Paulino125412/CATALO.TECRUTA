@@ -1966,4 +1966,129 @@ export function formatCoverCountBadge(
   };
 }
 
+export type PdfStylePresetId = 'standard' | 'compact' | 'presentation';
+export type ResolvedPdfStyleId = PdfStylePresetId | 'custom';
 
+export type PdfStylePresetMeta = {
+  id: PdfStylePresetId;
+  label: string;
+  summary: string;
+  patch: Partial<PdfDesignSettings>;
+};
+
+const BASE_VISUAL_DEFAULTS = {
+  theme: defaultPdfDesign.theme,
+  showCoverPage: defaultPdfDesign.showCoverPage,
+  coverStyle: defaultPdfDesign.coverStyle,
+  showCoverWhatsappPills: defaultPdfDesign.showCoverWhatsappPills,
+  showCoverShippingCard: defaultPdfDesign.showCoverShippingCard,
+  showCoverProductLabels: defaultPdfDesign.showCoverProductLabels,
+  showStockCount: defaultPdfDesign.showStockCount,
+  stockDisplayMode: defaultPdfDesign.stockDisplayMode,
+  showVariantStock: defaultPdfDesign.showVariantStock,
+  includeOutOfStock: defaultPdfDesign.includeOutOfStock,
+  showBrandBadge: defaultPdfDesign.showBrandBadge,
+  brandBadgeStyle: defaultPdfDesign.brandBadgeStyle,
+  showSku: defaultPdfDesign.showSku,
+  skuPlacement: defaultPdfDesign.skuPlacement,
+  showDescription: defaultPdfDesign.showDescription,
+  showSpecs: defaultPdfDesign.showSpecs,
+  showPrices: defaultPdfDesign.showPrices,
+  currencySymbol: defaultPdfDesign.currencySymbol,
+  showComparePrice: defaultPdfDesign.showComparePrice,
+  showDiscountBadge: defaultPdfDesign.showDiscountBadge,
+  showVariantsList: defaultPdfDesign.showVariantsList,
+  maxVariantsPerCard: defaultPdfDesign.maxVariantsPerCard,
+  cardActionTarget: defaultPdfDesign.cardActionTarget,
+  showPageFooter: defaultPdfDesign.showPageFooter,
+  showFooterWhatsapp: defaultPdfDesign.showFooterWhatsapp,
+  showFooterWeb: defaultPdfDesign.showFooterWeb,
+  showFooterPageNumbers: defaultPdfDesign.showFooterPageNumbers,
+  showClosingPage: defaultPdfDesign.showClosingPage,
+  showClosingSteps: defaultPdfDesign.showClosingSteps,
+  closingStepStyle: defaultPdfDesign.closingStepStyle,
+  showClosingContactBanner: defaultPdfDesign.showClosingContactBanner,
+  showClosingWhatsappPills: defaultPdfDesign.showClosingWhatsappPills,
+  showClosingPaymentLine: defaultPdfDesign.showClosingPaymentLine,
+  showQrCodes: defaultPdfDesign.showQrCodes,
+  qrTargetType: defaultPdfDesign.qrTargetType,
+} as const;
+
+export const PDF_STYLE_PRESETS: Record<PdfStylePresetId, PdfStylePresetMeta> = {
+  standard: {
+    id: 'standard',
+    label: 'Estándar',
+    summary: '2 fichas por hoja',
+    patch: {
+      ...BASE_VISUAL_DEFAULTS,
+      layoutMode: 'two_per_page',
+      fontScale: 'large',
+      showIndexPage: true,
+      showCategoryDividers: true,
+      descriptionMaxLines: 3,
+      specsMaxCount: 3,
+      specsStyle: 'boxed_rows',
+      showCardActionButton: true,
+    },
+  },
+  compact: {
+    id: 'compact',
+    label: 'Compacto',
+    summary: '4 fichas · más corto',
+    patch: {
+      ...BASE_VISUAL_DEFAULTS,
+      layoutMode: 'compact_grid_4',
+      fontScale: 'normal',
+      showIndexPage: false,
+      showCategoryDividers: false,
+      descriptionMaxLines: 2,
+      specsMaxCount: 2,
+      specsStyle: 'clean_inline',
+      showCardActionButton: false,
+    },
+  },
+  presentation: {
+    id: 'presentation',
+    label: 'Presentación',
+    summary: '1 ficha grande/hoja',
+    patch: {
+      ...BASE_VISUAL_DEFAULTS,
+      layoutMode: 'one_detailed',
+      fontScale: 'extra_large',
+      showIndexPage: true,
+      showCategoryDividers: true,
+      descriptionMaxLines: 4,
+      specsMaxCount: 5,
+      specsStyle: 'boxed_rows',
+      showCardActionButton: true,
+    },
+  },
+};
+
+export const PDF_STYLE_PRESET_ORDER: PdfStylePresetId[] = [
+  'standard',
+  'compact',
+  'presentation',
+];
+
+export function getPdfStylePresetPatch(presetId: PdfStylePresetId): Partial<PdfDesignSettings> {
+  return { ...PDF_STYLE_PRESETS[presetId].patch };
+}
+
+export function detectPdfStylePreset(cfg: PdfDesignSettings): ResolvedPdfStyleId {
+  for (const presetId of PDF_STYLE_PRESET_ORDER) {
+    const patch = PDF_STYLE_PRESETS[presetId].patch;
+    let matches = true;
+    for (const [key, expected] of Object.entries(patch) as [
+      keyof PdfDesignSettings,
+      PdfDesignSettings[keyof PdfDesignSettings],
+    ][]) {
+      if (cfg[key] !== expected) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) return presetId;
+  }
+  return 'custom';
+}

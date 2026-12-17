@@ -1210,5 +1210,59 @@ test('resolveEffectiveCoverCopy defaults to CATÁLOGO + Productos disponibles an
   assert.equal(customCopy.line2, 'Edición Corporativa');
 });
 
+test('PDF style presets apply existing PdfDesignSettings values accurately and detect Personalizado on advanced edits', async () => {
+  const {
+    PDF_STYLE_PRESETS,
+    detectPdfStylePreset,
+    getPdfStylePresetPatch,
+  } = await import('./catalog');
 
+  // Default design matches Estándar (2 fichas por hoja)
+  assert.equal(detectPdfStylePreset(defaultPdfDesign), 'standard');
 
+  // Scope filters (Todo / Por Marca / Categoría / Productos) do NOT turn Estándar into Personalizado
+  const scopedCfg = {
+    ...defaultPdfDesign,
+    scopeMode: 'brand' as const,
+    includedBrands: ['Anker'],
+  };
+  assert.equal(detectPdfStylePreset(scopedCfg), 'standard');
+
+  // Compacto preset applies 4 fichas por hoja + más corto
+  const compactCfg = { ...scopedCfg, ...getPdfStylePresetPatch('compact') };
+  assert.equal(compactCfg.layoutMode, 'compact_grid_4');
+  assert.equal(compactCfg.fontScale, 'normal');
+  assert.equal(compactCfg.showIndexPage, false);
+  assert.equal(compactCfg.showCategoryDividers, false);
+  assert.equal(compactCfg.descriptionMaxLines, 2);
+  assert.equal(compactCfg.specsMaxCount, 2);
+  assert.equal(compactCfg.showCardActionButton, false);
+  assert.equal(compactCfg.scopeMode, 'brand');
+  assert.deepEqual(compactCfg.includedBrands, ['Anker']);
+  assert.equal(detectPdfStylePreset(compactCfg), 'compact');
+
+  // Presentación preset applies 1 ficha grande por hoja
+  const presentationCfg = { ...scopedCfg, ...getPdfStylePresetPatch('presentation') };
+  assert.equal(presentationCfg.layoutMode, 'one_detailed');
+  assert.equal(presentationCfg.fontScale, 'extra_large');
+  assert.equal(presentationCfg.descriptionMaxLines, 4);
+  assert.equal(presentationCfg.specsMaxCount, 5);
+  assert.equal(presentationCfg.showIndexPage, true);
+  assert.equal(presentationCfg.showCategoryDividers, true);
+  assert.equal(detectPdfStylePreset(presentationCfg), 'presentation');
+
+  // Changing back to Estándar restores defaultPdfDesign layout while keeping scope
+  const standardCfg = { ...presentationCfg, ...getPdfStylePresetPatch('standard') };
+  assert.equal(standardCfg.layoutMode, defaultPdfDesign.layoutMode);
+  assert.equal(standardCfg.fontScale, defaultPdfDesign.fontScale);
+  assert.equal(standardCfg.scopeMode, 'brand');
+  assert.equal(detectPdfStylePreset(standardCfg), 'standard');
+
+  // Any tweak in Opciones avanzadas flips detected preset to custom (Personalizado)
+  assert.equal(detectPdfStylePreset({ ...standardCfg, theme: 'cyber_night' }), 'custom');
+  assert.equal(detectPdfStylePreset({ ...compactCfg, showCoverPage: false }), 'custom');
+  assert.equal(detectPdfStylePreset({ ...presentationCfg, showSku: false }), 'custom');
+  assert.equal(PDF_STYLE_PRESETS.standard.label, 'Estándar');
+  assert.equal(PDF_STYLE_PRESETS.compact.label, 'Compacto');
+  assert.equal(PDF_STYLE_PRESETS.presentation.label, 'Presentación');
+});
