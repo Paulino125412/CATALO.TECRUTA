@@ -146,6 +146,7 @@ export function SalesNoteProductsSection({
           {query && (
             <button
               type="button"
+              aria-label="Limpiar búsqueda"
               onClick={() => {
                 onQueryChange('');
                 onDropdownOpenChange(false);
@@ -247,8 +248,8 @@ export function SalesNoteProductsSection({
             const isExpanded = expandedItemIds[item.id];
             const itemTotals = computeItemTotals(item);
             const refProduct = item.productId ? productById.get(item.productId) : undefined;
-            const maxStock = refProduct ? refProduct.stock + item.quantity : 9999;
             const isManualOrDelivery = item.sku === 'ENVIO' || !item.sku;
+            const exceedsStock = refProduct ? item.quantity > refProduct.stock : false;
 
             return (
               <div
@@ -271,6 +272,7 @@ export function SalesNoteProductsSection({
                       {isManualOrDelivery ? (
                         <InputField
                           id={`item-desc-${item.id}`}
+                          aria-label="Nombre del producto"
                           type="text"
                           value={item.description}
                           onChange={(e) => onUpdateItem(item.id, { description: e.target.value })}
@@ -296,6 +298,7 @@ export function SalesNoteProductsSection({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
+                      aria-label="Quitar producto"
                       onClick={() => onRemoveItem(item.id)}
                       className="text-rose-600 hover:text-rose-700 p-2 rounded-lg hover:bg-rose-50 transition-colors"
                       title="Eliminar ítem"
@@ -305,27 +308,37 @@ export function SalesNoteProductsSection({
                   </div>
                 </div>
 
-                {/* Second Row: Quantity steppers, Unit Price input, Subtotal display */}
+                {/* Second Row: Editable Quantity SmartNumberInput between − and +, Unit Price, Subtotal */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3 border-t border-[#E2E8F0] items-center">
                   <div className="sm:col-span-5 flex items-center justify-between sm:justify-start gap-2">
                     <span className="text-xs font-semibold text-[#334155] sm:hidden">Cantidad:</span>
                     <div className="flex items-center bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl p-1 shadow-sm">
                       <button
                         type="button"
+                        aria-label="Disminuir cantidad"
                         onClick={() => onUpdateItem(item.id, { quantity: Math.max(1, item.quantity - 1) })}
                         className="w-8 h-8 rounded-lg bg-white border border-[#CBD5E1] flex items-center justify-center text-[#334155] hover:bg-slate-100 transition-colors"
                         title="Disminuir"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <div className="w-12 text-center font-mono font-bold text-xs text-[#0F172A]">
-                        {item.quantity}
+                      
+                      <div className="w-16 px-1">
+                        <SmartNumberInput
+                          value={item.quantity}
+                          min={1}
+                          max={999_999}
+                          integer
+                          ariaLabel="Cantidad"
+                          onValueChange={(next) => onUpdateItem(item.id, { quantity: Math.max(1, next) })}
+                          className="w-full text-center font-mono font-bold text-xs bg-white border border-[#94A3B8] rounded-md py-1 focus:border-[#0752CE] focus:ring-2 focus:ring-[#0752CE]/25 focus:outline-none"
+                        />
                       </div>
+
                       <button
                         type="button"
-                        onClick={() =>
-                          onUpdateItem(item.id, { quantity: Math.min(maxStock, item.quantity + 1) })
-                        }
+                        aria-label="Aumentar cantidad"
+                        onClick={() => onUpdateItem(item.id, { quantity: item.quantity + 1 })}
                         className="w-8 h-8 rounded-lg bg-white border border-[#CBD5E1] flex items-center justify-center text-[#334155] hover:bg-slate-100 transition-colors"
                         title="Aumentar"
                       >
@@ -335,6 +348,12 @@ export function SalesNoteProductsSection({
 
                     <Badge variant="neutral">{item.unit || 'UND'}</Badge>
                   </div>
+
+                  {exceedsStock && refProduct && (
+                    <div className="sm:col-span-12 text-[10px] text-amber-600 font-semibold">
+                      ⚠️ La cantidad ({item.quantity}) supera el stock disponible ({refProduct.stock}).
+                    </div>
+                  )}
 
                   <div className="sm:col-span-4">
                     <div className="flex items-center gap-1.5">

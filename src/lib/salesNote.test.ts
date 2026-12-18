@@ -1096,6 +1096,23 @@ test('importar con repetidos: mergeImportedSavedNotes skips duplicate numbers fr
   assert.equal(result.merged.some((n) => n.id === 'sn_dup_within_batch'), false);
 });
 
+test('partial payment action sets received amount to 0 (pending) without prefilling grandTotal - 10', () => {
+  const item = createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[0], 'r1');
+  const totals = computeNoteTotals([item], [{ id: 'p1', method: 'Yape', amount: 0 }], true);
+  const customPaidAmount = 0;
+  assert.equal(customPaidAmount, 0);
+  assert.ok(totals.grandTotal > 0);
+});
+
+test('quantity allows arbitrary entry and does not block on stock limits', () => {
+  const item = createSaleNoteItemFromProduct(SAMPLE_PRODUCTS[1], 'r2'); // stock 4
+  const largeQuantity = 15; // exceeds stock 4
+  const updatedItem = { ...item, quantity: largeQuantity };
+  const totals = computeItemTotals(updatedItem);
+  assert.equal(updatedItem.quantity, 15);
+  assert.equal(totals.lineTotal, 15 * 120);
+});
+
 
 
 

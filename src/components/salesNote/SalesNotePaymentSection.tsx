@@ -93,14 +93,16 @@ export function SalesNotePaymentSection({
           <h2 className="text-sm font-bold text-[#0F172A]">Pago</h2>
         </div>
 
-        {/* Auto-calculated Status Indicator (read-only badge) */}
+        {/* Auto-calculated Status Indicator (flat readonly badge) */}
         <div data-testid="auto-status-indicator">
           {isAnnulled ? (
-            <Badge variant="danger" className="line-through">
+            <Badge variant="danger" flat={true} className="line-through">
               Estado: {statusDisplayLabel}
             </Badge>
           ) : (
-            <Badge variant="primary">Estado: {statusDisplayLabel}</Badge>
+            <Badge variant="primary" flat={true}>
+              Estado: {statusDisplayLabel}
+            </Badge>
           )}
         </div>
       </div>
@@ -144,7 +146,7 @@ export function SalesNotePaymentSection({
             <Button
               type="button"
               variant={!isSingleAutoPaid ? 'primary' : 'secondary'}
-              onClick={() => onSetCustomPaidAmount(Math.max(0, totals.grandTotal - 10))}
+              onClick={() => onSetCustomPaidAmount(0)}
               className="text-xs h-11"
             >
               Parcial o pendiente
@@ -196,15 +198,17 @@ export function SalesNotePaymentSection({
         </div>
         <div className="text-right">
           {reconciliation.state === 'exact' && (
-            <Badge variant="success">Cubierto al 100%</Badge>
+            <Badge variant="success" flat={true}>
+              Cubierto al 100%
+            </Badge>
           )}
           {reconciliation.state === 'due' && (
-            <Badge variant="warning">
+            <Badge variant="warning" flat={true}>
               Saldo pendiente: S/ {formatAmount(reconciliation.balanceDue)}
             </Badge>
           )}
           {reconciliation.state === 'change' && (
-            <Badge variant="primary">
+            <Badge variant="primary" flat={true}>
               Vuelto / Exceso: S/ {formatAmount(reconciliation.changeAmount)}
             </Badge>
           )}

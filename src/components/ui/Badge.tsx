@@ -1,9 +1,10 @@
 import React from 'react';
 
-export type BadgeVariant = 'neutral' | 'primary' | 'success' | 'warning' | 'danger';
+export type BadgeVariant = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'flat';
 
 export type BadgeProps = {
   variant?: BadgeVariant;
+  flat?: boolean;
   children: React.ReactNode;
   icon?: React.ReactNode;
   className?: string;
@@ -11,11 +12,28 @@ export type BadgeProps = {
 
 export function Badge({
   variant = 'neutral',
+  flat = false,
   children,
   icon,
   className = '',
 }: BadgeProps) {
   const getVariantStyles = () => {
+    if (flat) {
+      switch (variant) {
+        case 'success':
+          return 'bg-emerald-100 text-emerald-800';
+        case 'warning':
+          return 'bg-amber-100 text-amber-800';
+        case 'danger':
+          return 'bg-rose-100 text-rose-800';
+        case 'primary':
+          return 'bg-blue-100 text-[#0752CE]';
+        case 'neutral':
+        default:
+          return 'bg-slate-100 text-slate-700';
+      }
+    }
+
     switch (variant) {
       case 'primary':
         return 'bg-blue-50 text-[#0752CE] border border-blue-200';
@@ -33,7 +51,9 @@ export function Badge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded-md ${getVariantStyles()} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider rounded-md ${
+        flat ? 'border-0 shadow-none' : ''
+      } ${getVariantStyles()} ${className}`}
     >
       {icon}
       <span>{children}</span>

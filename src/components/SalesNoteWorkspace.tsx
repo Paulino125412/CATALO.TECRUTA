@@ -1219,11 +1219,11 @@ export function SalesNoteWorkspace({ data, onNotify, onSaveProfile }: Props) {
               <span aria-hidden="true" className="text-slate-300">|</span>
               <div data-testid="toolbar-status-badge">
                 {isAnnulled ? (
-                  <Badge variant="danger" className="line-through">
+                  <Badge variant="danger" flat={true} className="line-through">
                     {statusDisplayLabel}
                   </Badge>
                 ) : (
-                  <Badge variant="primary">{statusDisplayLabel}</Badge>
+                  <Badge variant="primary" flat={true}>{statusDisplayLabel}</Badge>
                 )}
               </div>
             </div>
